@@ -448,8 +448,10 @@ export default function Canvas() {
       </div>
 
       {/* ---------------- 画布 ---------------- */}
-      <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={onImageFiles} />
-      <input ref={videoInputRef} type="file" accept="video/*" multiple className="hidden" onChange={onVideoFiles} />
+      {/* 文件选择框不能用 display:none 藏起来：Safari 下 JS 调 .click() 打不开选文件框，
+          必须留在布局里，只用透明 + 1px 藏住 */}
+      <input ref={fileInputRef} type="file" accept="image/*" multiple className="pointer-events-none absolute h-px w-px opacity-0" onChange={onImageFiles} />
+      <input ref={videoInputRef} type="file" accept="video/*" multiple className="pointer-events-none absolute h-px w-px opacity-0" onChange={onVideoFiles} />
       <div className="relative mx-5 mb-5 min-h-0 flex-1 overflow-hidden rounded-2xl border border-white/[0.06]">
         {/* 视图 */}
         <div

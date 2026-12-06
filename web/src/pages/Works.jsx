@@ -138,7 +138,7 @@ export default function Works() {
             placeholder="视频/图片链接（可选，填了就从链接下载）"
             className="h-10 w-full rounded-xl border border-white/[0.06] bg-[#0d111c] px-3 text-[13px] text-mist-100 outline-none placeholder:text-mist-400/70"
           />
-          <input ref={importFileRef} type="file" accept="video/*,image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) doImport(f); }} />
+          <input ref={importFileRef} type="file" accept="video/*,image/*" className="pointer-events-none absolute h-px w-px opacity-0" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) doImport(f); }} />
           <div className="flex gap-2">
             <Button onClick={() => importFileRef.current?.click()} loading={importing}>选择文件导入</Button>
             <Button variant="outline" onClick={() => doImport(null)} loading={importing} disabled={!importUrl.trim()}>从链接导入</Button>
