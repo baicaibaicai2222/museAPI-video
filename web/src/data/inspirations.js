@@ -601,6 +601,41 @@ export const INSPIRATIONS = [
     prompt:
       '16:9, 10 seconds. Smooth drone-style flight over a sunrise city, rooftops and gardens below, birds flying alongside the camera. Keep the flight path steady and the city geography continuous; the camera never cuts, it simply glides. Warm morning haze, faint city wake-up sounds and soft wind. Photorealistic, cinematic, no text, no watermark.',
   },
+
+  /* ---------------- 2026-12-06 追加：用户点名的 3 条热门灵感 ---------------- */
+  {
+    id: 'heal-train-tunnel',
+    scene: 'healing',
+    title: '火车过山洞',
+    tags: ['治愈', '火车', '山洞', '风景'],
+    duration: 10,
+    size: '16:9',
+    source: '治愈风景热门题材 · 用户点名要加（与已有 heal-tunnel-light 的车内 POV 丁达尔版不同，本条是车外全景）',
+    prompt:
+      '16:9, 10 seconds. A train crosses a green mountain valley and dives into a tunnel, then emerges on the other side. Exterior wide shot the whole time: the train enters from the left on a curved viaduct, disappears into the dark tunnel mouth, and reappears a moment later with sunlight on its carriages. One slow tracking shot following the train, mountains and forest staying continuous. Keep the train shape, carriage count and track layout identical throughout; the tunnel mouth is the only hard cut in the landscape. Low train rumble, wind through the valley, birdsong after the exit. Photorealistic, cinematic, no cuts, no text, no watermark.',
+  },
+  {
+    id: 'heal-grassland-horses',
+    scene: 'healing',
+    title: '草原放马',
+    tags: ['治愈', '草原', '马群', '辽阔'],
+    duration: 10,
+    size: '16:9',
+    source: '治愈风景热门题材 · 用户点名要加',
+    prompt:
+      '16:9, 10 seconds. A herdsman on horseback drives a herd of horses across an endless green grassland at golden hour, manes and tails streaming in the wind. Wide shot with a slow sideways camera slide, the herd moving left to right in a loose flowing line, distant hills and a huge sky behind them. Keep the herd size, horse positions and horizon continuous; hooves kick up only light dust, no sudden direction changes. Wind, soft hoofbeats and faint grass rustle, no music needed. Photorealistic, warm cinematic grade, no cuts, no text, no watermark.',
+  },
+  {
+    id: 'dark-pelican-bicycle',
+    scene: 'darkcomedy',
+    title: '鹈鹕骑自行车',
+    tags: ['黑色幽默', '荒诞', '动物', '反差'],
+    duration: 10,
+    size: '9:16',
+    source: '网上走红的 AI 视频梗 · 鹈鹕骑自行车（用户点名要加）',
+    prompt:
+      'Vertical 9:16, 10 seconds. A large white pelican rides a small red bicycle down a quiet country road, pedalling with its webbed feet, wings held out for balance, beak held high like it owns the road. One continuous low tracking shot from the side, the pelican staying deadpan the whole time, never looking at the camera. Keep the pelican, the bicycle and the road identical throughout; the wheels spin steadily and the pedalling matches the forward motion. Gentle bicycle chain clicks, wind and distant birdsong, no music, no speech. Photorealistic, deadpan absurd comedy, no cuts, no text, no watermark.',
+  },
 ];
 
 /** 按场景筛选 */
