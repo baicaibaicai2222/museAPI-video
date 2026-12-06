@@ -84,7 +84,7 @@ ensure_env() {
   local admin_pw jwt_secret muse_key
 
   if [ -f "$COMBINED_ENV_HOME" ]; then
-    info "用合并版 $COMBINED_ENV_HOME，正在拆分成 server.env / upstream.env…"
+    info "用合并版 ${COMBINED_ENV_HOME}，正在拆分成 server.env / upstream.env…"
     grep -v -E "^MUSE2API_" "$COMBINED_ENV_HOME" | grep -v -E "^$" > "$SERVER_ENV_HOME"
     grep -E "^MUSE2API_" "$COMBINED_ENV_HOME" > "$UPSTREAM_ENV_HOME"
     # 上游的 MUSE2API_KEY 必须跟平台的 MUSE_KEY 一致：以 MUSE_KEY 为准
@@ -119,7 +119,7 @@ ADMIN_PASSWORD=$admin_pw
 ALLOW_REGISTER=0
 EOF
     chmod 600 "$SERVER_ENV_HOME"
-    info "已生成 $SERVER_ENV_HOME（ADMIN_EMAIL 还是占位值，请改成你自己的邮箱）"
+    info "已生成 ${SERVER_ENV_HOME}（ADMIN_EMAIL 还是占位值，请改成你自己的邮箱）"
   fi
 
   if [ ! -f "$UPSTREAM_ENV_HOME" ]; then
@@ -278,9 +278,9 @@ do_status() {
     echo "  已停"
   fi
   if curl -fsS --max-time 2 "$UPSTREAM_URL" >/dev/null 2>&1; then
-    echo "  健康检查：通过（$UPSTREAM_URL）"
+    echo "  健康检查：通过（${UPSTREAM_URL}）"
   else
-    echo "  健康检查：不通（$UPSTREAM_URL）"
+    echo "  健康检查：不通（${UPSTREAM_URL}）"
   fi
   echo "平台："
   if pid_alive "$SERVER_PID"; then
@@ -289,9 +289,9 @@ do_status() {
     echo "  已停"
   fi
   if curl -fsS --max-time 2 "$SERVER_URL" >/dev/null 2>&1; then
-    echo "  健康检查：通过（$SERVER_URL）"
+    echo "  健康检查：通过（${SERVER_URL}）"
   else
-    echo "  健康检查：不通（$SERVER_URL）"
+    echo "  健康检查：不通（${SERVER_URL}）"
   fi
 }
 
