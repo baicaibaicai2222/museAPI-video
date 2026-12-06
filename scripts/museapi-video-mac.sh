@@ -526,9 +526,14 @@ do_update() {
   fi
   command -v git >/dev/null 2>&1 || die '找不到 git，请先装 git 再跑 update'
   # 本地改动会挡住 git pull：远程 fork 是权威的，先丢掉本地改动再拉
+  # 不用 git checkout -- .（在某些 Mac 仓库里会报 pathspec '.' did not match），
+  # 改用 git reset --hard origin/main，更稳；如果远端分支名不是 main，再回退到 checkout。
   if [ -n "$(git -C "${ROOT}" status --porcelain 2>/dev/null)" ]; then
     info '本地有改动会挡住拉代码，先丢掉本地改动（远程 fork 是权威版本）'
-    git -C "${ROOT}" checkout -- . || die '丢掉本地改动失败，请手动跑 git checkout -- . 再重试 update'
+    git -C "${ROOT}" fetch origin 2>/dev/null || true
+    if ! git -C "${ROOT}" reset --hard origin/main 2>/dev/null; then
+      git -C "${ROOT}" checkout -- . || die '丢掉本地改动失败，请手动跑 git reset --hard origin/main 再重试 update'
+    fi
   fi
   git -C "${ROOT}" pull --ff-only || die '第 2 步 git pull 失败：请检查网络，或手动跑 git pull 看具体报错'
   commit="$(git -C "${ROOT}" rev-parse --short HEAD 2>/dev/null || true)"
