@@ -251,11 +251,14 @@ export default function Canvas() {
         ...d,
         nodes: [
           ...d.nodes,
+          // 新节点按现有节点数错开落点：以前每次上传都落在同一个中心点，
+          // 两张图/视频叠在一起，上面的盖住下面的，下面的点不到也选不中，
+          // 看起来就是“每次只能高亮一个”。
           ...uploaded.map((f, i) => ({
             id: newId(),
             type: kind,
-            x: Math.round(center.x - NODE_W / 2 + i * 40),
-            y: Math.round(center.y - NODE_H / 2),
+            x: Math.round(center.x - NODE_W / 2 + ((d.nodes.length + i) % 6) * 48),
+            y: Math.round(center.y - NODE_H / 2 + Math.floor((d.nodes.length + i) / 6) * 48),
             text: f.name || (kind === 'image' ? '参考图' : '视频'),
             label: kind === 'image' ? '图片' : '视频',
             mediaUrl: f.url,
