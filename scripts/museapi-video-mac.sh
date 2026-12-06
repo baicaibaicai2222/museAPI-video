@@ -540,7 +540,14 @@ do_update() {
   msg=$(printf '已拉到最新代码，当前 commit 是 %s' "${commit}")
   info "${msg}"
   printf '%s\n' '第 3-5 步：用新版脚本继续（迁移数据、装依赖、重启）'
-  exec "${0}" _update_after_pull
+  # reset --hard 会把脚本的可执行权限刷回 git 里存的 644，所以这里先补上再 exec；
+  # 万一还是执行不了，改用 bash 显式调用，不再报 Permission denied。
+  chmod +x "${0}" 2>/dev/null || true
+  if [ -x "${0}" ]; then
+    exec "${0}" _update_after_pull
+  else
+    exec bash "${0}" _update_after_pull
+  fi
 }
 
 # update 被 exec 续跑的后半段：新版脚本从这里继续，顺序是
