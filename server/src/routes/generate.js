@@ -37,15 +37,19 @@ const MIME = {
   '.pdf': 'application/pdf',
 };
 
-/** 把平台本地上传的参考素材转成 data URL，上游无需公网访问权限 */
+/** 把平台本地的参考素材转成 data URL，上游无需公网访问权限。
+    上传的在 uploads/，平台已生成的作品在 media/，两个目录都找。 */
 function toDataUrl(localUrl) {
   const name = path.basename(String(localUrl));
-  const file = path.join(UPLOAD_DIR, name);
-  if (!fs.existsSync(file)) return null;
-  const ext = path.extname(file).toLowerCase();
-  const mime = MIME[ext] || 'application/octet-stream';
-  const b64 = fs.readFileSync(file).toString('base64');
-  return { url: `data:${mime};base64,${b64}`, mime };
+  for (const dir of [UPLOAD_DIR, MEDIA_DIR]) {
+    const file = path.join(dir, name);
+    if (!fs.existsSync(file)) continue;
+    const ext = path.extname(file).toLowerCase();
+    const mime = MIME[ext] || 'application/octet-stream';
+    const b64 = fs.readFileSync(file).toString('base64');
+    return { url: `data:${mime};base64,${b64}`, mime };
+  }
+  return null;
 }
 
 /**
@@ -65,7 +69,7 @@ function normalizeRefs(list) {
     let mime = null;
 
     if (typeof item === 'string') {
-      if (item.startsWith('/uploads/')) {
+      if (item.startsWith('/uploads/') || item.startsWith('/media/')) {
         const d = toDataUrl(item);
         if (d) { url = d.url; mime = d.mime; }
       } else if (/^(https?:|data:)/i.test(item)) {

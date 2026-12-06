@@ -341,10 +341,11 @@ export default function Canvas() {
     if ((user?.credits ?? 0) < 10 + 2 * duration) return toast('积分不足', 'error');
 
     const bound = selected.length === 1 ? doc.nodes.find((n) => n.id === selected[0]) : null;
-    // 生视频的参考图：优先用 Shift 多选中的图片节点；只选了一个就用那一张；没选就用画布上所有图片
-    const selectedImages = doc.nodes.filter((n) => selected.includes(n.id) && n.type === 'image' && n.mediaUrl).map((n) => n.mediaUrl);
-    const refImages = selectedImages.length
-      ? selectedImages
+    // 生视频的参考素材：优先用 Shift 多选中的图片/视频节点；只选了一个就用那一张；没选就用画布上所有图片
+    // 视频节点当参考传过去 = 换人/换动作：后端按 MIME 把视频分流到 payload.videos，上游照着原视频的动作和镜头重拍
+    const selectedRefs = doc.nodes.filter((n) => selected.includes(n.id) && n.mediaUrl && (n.type === 'image' || n.type === 'video')).map((n) => n.mediaUrl);
+    const refImages = selectedRefs.length
+      ? selectedRefs
       : doc.nodes.filter((n) => n.type === 'image' && n.mediaUrl).map((n) => n.mediaUrl);
     setBusy(true);
     try {
