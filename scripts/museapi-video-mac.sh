@@ -255,27 +255,63 @@ check_prereqs() {
 # 老数据在 server/data 与 upstream/muse2api/data 里，它们不进 git，
 # 删文件夹、重新 git clone 就会全丢。第一次用新版启动时，把它们搬到
 # ~/.museapi-video/data 与 ~/.museapi-video/upstream-data，旧目录改名留底，不删除。
+#
+# 旧版 bug：服务在跑时直接 return 跳过迁移，但 ensure_env 已经把
+# MUSE_DATA_DIR=~/.museapi-video/data 写进 .env，平台启动后读的是外面
+# 那个空目录，旧作品就“看不见”了——不是删了，是读错了地方。
+# 所以这里不再静默跳过：只要外面没有、仓库里有，就一定要迁；
+# 迁之前先把占端口的旧进程停掉，停不掉就报错退出，绝不跳过。
 migrate_data() {
   local msg=""
   local ts=""
-  # 服务正在跑时不碰数据文件，免得拷到一半被改写
-  if pid_alive "${SERVER_PID}" || pid_alive "${UPSTREAM_PID}" || port_healthy "${SERVER_URL}" || port_healthy "${UPSTREAM_URL}"; then
-    info '服务正在运行，跳过数据迁移（数据已在使用中）'
-    return 0
-  fi
-  ts="$(date +%Y%m%d-%H%M%S)"
+  local count=""
+  local server_needed=0
+  local upstream_needed=0
+  # 保险判断：外面没有、仓库里有，就一定要迁，不受“服务在跑”影响
   if [ ! -f "${SERVER_DATA_HOME}/studio.db" ] && [ -f "${ROOT}/server/data/studio.db" ]; then
-    mkdir -p "${SERVER_DATA_HOME}"
-    cp -R "${ROOT}/server/data/." "${SERVER_DATA_HOME}/"
-    mv "${ROOT}/server/data" "${ROOT}/server/data.migrated-${ts}"
-    msg=$(printf '已把平台旧数据迁移到 %s，旧目录改名为 server/data.migrated-%s（留底，未删除）' "${SERVER_DATA_HOME}" "${ts}")
-    info "${msg}"
+    server_needed=1
   fi
   if [ ! -f "${UPSTREAM_DATA_HOME}/accounts.json" ] && [ -f "${ROOT}/upstream/muse2api/data/accounts.json" ]; then
+    upstream_needed=1
+  fi
+  if [ "${server_needed}" = "0" ] && [ "${upstream_needed}" = "0" ]; then
+    info '没有需要迁移的旧数据'
+    return 0
+  fi
+  # 要迁移就先停服务：先按 pid 文件停，再按端口清掉之前手动启动的进程
+  kill_pidfile "${SERVER_PID}" '平台'
+  kill_pidfile "${UPSTREAM_PID}" '上游'
+  kill_port 18610 '上游'
+  kill_port 8787 '平台'
+  sleep 1
+  # 停不掉就报错退出，让用户先手动 stop，绝不静默跳过迁移
+  if port_healthy "${SERVER_URL}" || port_healthy "${UPSTREAM_URL}"; then
+    msg=$(printf '旧服务停不掉，无法安全迁移数据，请先手动跑 %s stop 再重试' "${0}")
+    die "${msg}"
+  fi
+  ts="$(date +%Y%m%d-%H%M%S)"
+  if [ "${server_needed}" = "1" ]; then
+    count="$(find "${ROOT}/server/data" -type f 2>/dev/null | wc -l | tr -d ' ')"
+    mkdir -p "${SERVER_DATA_HOME}"
+    cp -R "${ROOT}/server/data/." "${SERVER_DATA_HOME}/"
+    if [ ! -f "${SERVER_DATA_HOME}/studio.db" ]; then
+      msg=$(printf '平台旧数据复制失败，目标目录没有 studio.db，请检查磁盘空间和权限：%s' "${SERVER_DATA_HOME}")
+      die "${msg}"
+    fi
+    mv "${ROOT}/server/data" "${ROOT}/server/data.migrated-${ts}"
+    msg=$(printf '已迁移平台旧数据 %s 个文件到 %s，旧目录改名为 server/data.migrated-%s（留底，未删除）' "${count}" "${SERVER_DATA_HOME}" "${ts}")
+    info "${msg}"
+  fi
+  if [ "${upstream_needed}" = "1" ]; then
+    count="$(find "${ROOT}/upstream/muse2api/data" -type f 2>/dev/null | wc -l | tr -d ' ')"
     mkdir -p "${UPSTREAM_DATA_HOME}"
     cp -R "${ROOT}/upstream/muse2api/data/." "${UPSTREAM_DATA_HOME}/"
+    if [ ! -f "${UPSTREAM_DATA_HOME}/accounts.json" ]; then
+      msg=$(printf '上游旧数据复制失败，目标目录没有 accounts.json，请检查磁盘空间和权限：%s' "${UPSTREAM_DATA_HOME}")
+      die "${msg}"
+    fi
     mv "${ROOT}/upstream/muse2api/data" "${ROOT}/upstream/muse2api/data.migrated-${ts}"
-    msg=$(printf '已把上游旧数据迁移到 %s，旧目录改名为 upstream/muse2api/data.migrated-%s（留底，未删除）' "${UPSTREAM_DATA_HOME}" "${ts}")
+    msg=$(printf '已迁移上游旧数据 %s 个文件到 %s，旧目录改名为 upstream/muse2api/data.migrated-%s（留底，未删除）' "${count}" "${UPSTREAM_DATA_HOME}" "${ts}")
     info "${msg}"
   fi
 }
@@ -370,8 +406,8 @@ do_start() {
   local msg=""
   local pid=""
   check_deps
-  migrate_data
   ensure_env
+  migrate_data
   check_prereqs
 
   # ---- 先起上游 ----
@@ -496,12 +532,13 @@ do_status() {
 }
 
 usage() {
-  printf '用法：%s start | stop | restart | status | backup\n' "${0}"
+  printf '用法：%s start | stop | restart | status | backup | migrate\n' "${0}"
   printf '%s\n' '  start   先起上游（18610），再起平台（8787）'
   printf '%s\n' '  stop    停掉上游和平台'
   printf '%s\n' '  restart stop 再 start'
   printf '%s\n' '  status  报上游和平台的运行状态和健康检查结果'
   printf '%s\n' '  backup  把数据打成带日期的 tar.gz，放到 ~/.museapi-video/backups/'
+  printf '%s\n' '  migrate 只做数据迁移，不启动服务（把仓库内旧数据搬到 ~/.museapi-video/）'
   exit 1
 }
 
@@ -511,5 +548,6 @@ case "${1:-}" in
   restart) do_stop; sleep 1; do_start ;;
   status)  do_status ;;
   backup)  do_backup ;;
+  migrate) migrate_data ;;
   *)       usage ;;
 esac
