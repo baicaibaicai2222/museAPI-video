@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Film, Image as ImageIcon, Trash2, Download, RefreshCw, Loader2, Play } from 'lucide-react';
 import { clsx } from 'clsx';
 import { api, fmtAgo, fmtBytes } from '../lib/api.js';
@@ -34,6 +34,26 @@ export default function Works() {
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setPage(1); }, [type]);
+
+  const pollRef = useRef(null);
+
+  // 有生成中的任务就轮询刷新：之前这里只在挂载/翻页时拉一次，
+  // 用户停留在作品页时，后端已完成的任务在前端永远还是“生成中”，
+  // 直到手动点刷新。跑完（无运行中任务）自动停。
+  useEffect(() => {
+    const running = jobs.some((j) => ['queued', 'processing'].includes(j.status));
+    if (!running) return undefined;
+    pollRef.current = setTimeout(async () => {
+      const next = await Promise.all(
+        jobs.map(async (j) => {
+          if (!['queued', 'processing'].includes(j.status)) return j;
+          try { return (await api.job(j.id)).job; } catch { return j; }
+        })
+      );
+      setJobs(next);
+    }, 2500);
+    return () => clearTimeout(pollRef.current);
+  }, [jobs]);
 
   const remove = async (job) => {
     if (!confirm('删除这条作品？文件会一起删掉。')) return;

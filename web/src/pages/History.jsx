@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Clock, Download, RotateCcw, Link2, Loader2, Play, Image as ImageIcon } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -34,6 +34,26 @@ export default function History() {
   }, [toast]);
 
   useEffect(() => { load(); }, [load]);
+
+  const pollRef = useRef(null);
+
+  // 有生成中的任务就轮询刷新：之前这里只在挂载时拉一次，
+  // 停留在历史页时，后端已完成的任务在前端永远还是“生成中”。
+  // 跑完（无运行中任务）自动停。
+  useEffect(() => {
+    const running = jobs.some((j) => ['queued', 'processing'].includes(j.status));
+    if (!running) return undefined;
+    pollRef.current = setTimeout(async () => {
+      const next = await Promise.all(
+        jobs.map(async (j) => {
+          if (!['queued', 'processing'].includes(j.status)) return j;
+          try { return (await api.job(j.id)).job; } catch { return j; }
+        })
+      );
+      setJobs(next);
+    }, 2500);
+    return () => clearTimeout(pollRef.current);
+  }, [jobs]);
 
   const filter = (j) => {
     if (tab === 'done') return j.status === 'completed';
