@@ -3,7 +3,7 @@ import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
 import { requireAuth } from '../auth.js';
-import { CFG } from '../config.js';
+import { CFG, MEDIA_DIR } from '../config.js';
 import {
   db, uid, now, createJob, getJob, updateJob, listJobs, addCredits, priceOf, getSettings,
 } from '../db.js';
@@ -185,6 +185,46 @@ r.post('/images', requireAuth, async (req, res) => {
     updateJob(job.id, { refunded: 1 });
     res.status(502).json({ error: `创建任务失败：${e.message}`, refunded: true });
   }
+});
+
+/* ------------------------------ 导入已生成的作品 ------------------------------ */
+/* 聊天里生成的视频/图片不在平台数据库里，作品页和画布都看不到。
+   这个接口把一个已有的文件（上传或 URL）登记成一条已完成的作品，
+   之后就能在作品页看到、播放，也能在画布里当参考素材用。 */
+r.post('/jobs/import', requireAuth, upload.array('files', 10), async (req, res) => {
+  const title = String(req.body?.title || req.body?.prompt || '导入的作品').slice(0, 200);
+  const type = req.body?.type === 'image' ? 'image' : 'video';
+  const url = String(req.body?.url || '').trim();
+  fs.mkdirSync(MEDIA_DIR, { recursive: true });
+
+  let fileName = null;
+  if (req.files?.length) {
+    const f = req.files[0];
+    const ext = path.extname(f.originalname || '').toLowerCase() || (type === 'image' ? '.png' : '.mp4');
+    fileName = `${uid('imp_')}${ext}`;
+    fs.copyFileSync(f.path, path.join(MEDIA_DIR, fileName));
+    try { fs.unlinkSync(f.path); } catch { /* ignore */ }
+  } else if (url) {
+    if (!/^https?:\/\//i.test(url)) return res.status(400).json({ error: '只支持 http(s) 链接导入' });
+    try {
+      const r2 = await fetch(url, { redirect: 'follow' });
+      if (!r2.ok) return res.status(502).json({ error: `下载失败：${r2.status}` });
+      const buf = Buffer.from(await r2.arrayBuffer());
+      if (buf.length > 200 * 1024 * 1024) return res.status(400).json({ error: '文件超过 200MB' });
+      const ct = String(r2.headers.get('content-type') || '');
+      const ext = ct.startsWith('image/') ? `.${ct.split('/')[1].split(';')[0]}` : path.extname(new URL(url).pathname) || (type === 'image' ? '.png' : '.mp4');
+      fileName = `${uid('imp_')}${ext}`;
+      fs.writeFileSync(path.join(MEDIA_DIR, fileName), buf);
+    } catch (e) {
+      return res.status(502).json({ error: `下载失败：${e.message}` });
+    }
+  } else {
+    return res.status(400).json({ error: '请上传文件或填一个视频/图片链接' });
+  }
+
+  const job = createJob(req.user.id, type, title, { size: '16:9', imported: true }, 0);
+  updateJob(job.id, { status: 'completed', progress: 100, media_file: fileName, finished_at: Date.now() });
+  res.json({ job: getJob(job.id) });
 });
 
 /* ------------------------------ 任务 ------------------------------ */

@@ -18,6 +18,29 @@ export default function Works() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [preview, setPreview] = useState(null);
+  const [showImport, setShowImport] = useState(false);
+  const [importUrl, setImportUrl] = useState('');
+  const [importTitle, setImportTitle] = useState('');
+  const [importing, setImporting] = useState(false);
+  const importFileRef = useRef(null);
+
+  const doImport = async (file) => {
+    if (!file && !importUrl.trim()) return toast('请先选一个文件或填一个链接', 'error');
+    setImporting(true);
+    try {
+      const { job } = await api.importJob(file || null, importUrl.trim() || null, importTitle.trim() || undefined);
+      setJobs((l) => [job, ...l]);
+      setTotal((t) => t + 1);
+      setShowImport(false);
+      setImportUrl('');
+      setImportTitle('');
+      toast('已导入作品，在作品页能看到、能播放', 'ok');
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -89,11 +112,39 @@ export default function Works() {
         </div>
         <div className="flex items-center gap-2">
           <span className="text-[12.5px] text-mist-400">共 {total} 条</span>
+          <Button variant="soft" size="sm" onClick={() => setShowImport(true)}>
+            <Download size={13} /> 导入作品
+          </Button>
           <Button variant="outline" size="sm" onClick={load} loading={loading}>
             <RefreshCw size={13} /> 刷新
           </Button>
         </div>
       </div>
+
+      <Modal open={showImport} onClose={() => setShowImport(false)} title="导入已生成的作品" width="max-w-lg">
+        <div className="space-y-3">
+          <p className="text-[12.5px] leading-relaxed text-mist-400">
+            聊天里生成的视频/图片不在平台数据库里，作品页看不到。用这里把它登记进来，导入后就能在作品页看到、播放，也能在画布里当参考素材用。
+          </p>
+          <input
+            value={importTitle}
+            onChange={(e) => setImportTitle(e.target.value)}
+            placeholder="作品标题（可选）"
+            className="h-10 w-full rounded-xl border border-white/[0.06] bg-[#0d111c] px-3 text-[13px] text-mist-100 outline-none placeholder:text-mist-400/70"
+          />
+          <input
+            value={importUrl}
+            onChange={(e) => setImportUrl(e.target.value)}
+            placeholder="视频/图片链接（可选，填了就从链接下载）"
+            className="h-10 w-full rounded-xl border border-white/[0.06] bg-[#0d111c] px-3 text-[13px] text-mist-100 outline-none placeholder:text-mist-400/70"
+          />
+          <input ref={importFileRef} type="file" accept="video/*,image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) doImport(f); }} />
+          <div className="flex gap-2">
+            <Button onClick={() => importFileRef.current?.click()} loading={importing}>选择文件导入</Button>
+            <Button variant="outline" onClick={() => doImport(null)} loading={importing} disabled={!importUrl.trim()}>从链接导入</Button>
+          </div>
+        </div>
+      </Modal>
 
       {loading && !jobs.length ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">

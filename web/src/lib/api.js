@@ -69,6 +69,15 @@ export const api = {
     return request('/api/upload', { method: 'POST', form: fd });
   },
 
+  // 把聊天里已生成的视频/图片登记进平台，作品页和画布就能看到了
+  importJob: (file, url, title) => {
+    const fd = new FormData();
+    if (file) fd.append('files', file);
+    if (url) fd.append('url', url);
+    if (title) fd.append('title', title);
+    return request('/api/jobs/import', { method: 'POST', form: fd });
+  },
+
   adminOverview: () => request('/api/admin/overview'),
   adminUsers: (q) => request(`/api/admin/users${q ? `?q=${encodeURIComponent(q)}` : ''}`),
   adminPatchUser: (id, b) => request(`/api/admin/users/${id}`, { method: 'PATCH', body: b }),
