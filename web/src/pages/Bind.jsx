@@ -45,10 +45,17 @@ export default function Bind() {
   useEffect(() => {
     if (!code) return undefined;
 
+    // 扩展的 content script 是在页面加载后注入的，只查一次很容易错过，
+    // 改成每 500ms 查一次、持续 10 秒，查到就停。
     const checkExt = () => {
-      if (document.documentElement.getAttribute('data-museapi-video-ext') === '1') setExtDetected(true);
+      if (document.documentElement.getAttribute('data-museapi-video-ext') === '1') {
+        setExtDetected(true);
+        clearInterval(extTimer);
+      }
     };
-    const t = setTimeout(checkExt, 600);
+    const extTimer = setInterval(checkExt, 500);
+    const t = setTimeout(() => clearInterval(extTimer), 10000);
+    checkExt();
 
     const poll = async () => {
       try {

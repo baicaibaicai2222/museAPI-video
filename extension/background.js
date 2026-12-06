@@ -1,74 +1,31 @@
-/* MuseAPI-Video 账号绑定 —— background service worker
- *
- * 这个扩展只做一件事：
- *   用 chrome.cookies 读 muse.ai 的登录态（hatch_sess 等 HttpOnly cookie 只有
- *   浏览器扩展能读到），POST 到平台的一次性绑定接口。
- *
- * 不收集、不上报任何第三方。
+/* 最小权限绑定扩展：只做一件事
+ * 读 muse.ai 的 Cookie，POST 到本机平台。
+ * 平台地址写死为 http://127.0.0.1:8787，不接受任何手动输入的地址，
+ * 不读任何其他网站的 Cookie，没有 content script，不注入任何页面。
  */
+const API = 'http://127.0.0.1:8787';
 
-const MUSE_DOMAINS = ['muse.ai'];
-
-async function readMuseCookies() {
-  const all = [];
-  for (const domain of MUSE_DOMAINS) {
-    const list = await chrome.cookies.getAll({ domain });
-    for (const c of list) all.push(c);
-  }
-  // 去重（同名同路径）
-  const seen = new Map();
-  for (const c of all) {
-    const key = `${c.name}@${c.path}`;
-    if (!seen.has(key)) seen.set(key, c);
-  }
-  return [...seen.values()];
-}
-
-function toCookieHeader(cookies) {
-  return cookies.map((c) => `${c.name}=${c.value}`).join('; ');
-}
-
-async function bindAccount({ api, code, label }) {
-  const cookies = await readMuseCookies();
-  if (!cookies.length) {
-    return {
-      ok: false,
-      error: 'NO_COOKIE',
-      message: '这个浏览器里没有 muse.ai 的 Cookie。请先在当前浏览器打开 https://muse.ai/ 登录，再回来点绑定。',
-    };
-  }
-
-  const header = toCookieHeader(cookies);
+async function bindAccount({ code, label }) {
+  const cookies = await chrome.cookies.getAll({ domain: 'muse.ai' });
+  const header = cookies.map((c) => `${c.name}=${c.value}`).join('; ');
   if (!/hatch_sess=/.test(header)) {
-    return {
-      ok: false,
-      error: 'NO_SESSION',
-      message: `读到了 ${cookies.length} 条 Cookie，但没有 hatch_sess，说明当前浏览器没登录 muse.ai。`,
-    };
+    return { ok: false, message: '这个浏览器里没有 muse.ai 的登录态，请先打开 https://muse.ai/ 登录。' };
   }
-
-  const res = await fetch(`${api.replace(/\/+$/, '')}/api/accounts/bind`, {
+  const res = await fetch(`${API}/api/accounts/bind`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code, cookie: header, label }),
+    body: JSON.stringify({ code, cookie: header, label: label || '' }),
   });
-
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    return { ok: false, status: res.status, message: data.error || `平台返回 ${res.status}` };
-  }
+  if (!res.ok) return { ok: false, message: data.error || `平台返回 ${res.status}` };
   return { ok: true, data, cookieCount: cookies.length };
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (!msg || msg.type !== 'MUSE_BIND') return undefined;
+  if (!msg || msg.type !== 'MUSE_BIND_SAFE') return undefined;
   (async () => {
-    try {
-      const out = await bindAccount(msg);
-      sendResponse(out);
-    } catch (e) {
-      sendResponse({ ok: false, error: 'NETWORK', message: String(e?.message || e) });
-    }
+    try { sendResponse(await bindAccount(msg)); }
+    catch (e) { sendResponse({ ok: false, message: String(e?.message || e) }); }
   })();
-  return true; // 保持异步通道
+  return true;
 });

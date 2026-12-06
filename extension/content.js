@@ -1,23 +1,15 @@
-/* MuseAPI-Video 账号绑定 —— content script
- *
- * 只在平台的 /bind/<code> 页面上工作：把这个一次性 code 交给 background，
- * background 读完 muse.ai 的 cookie 后回传结果，页面据此更新 UI。
+/* 只在平台的 /bind/<code> 页面上工作，其他页面一概不注入。
+ * 作用：告诉绑定页“扩展已就位”，并把绑定码交给 background 去读 Cookie。
  */
-
 (() => {
   const match = location.pathname.match(/^\/bind\/([A-Za-z0-9_-]{8,})/);
   if (!match) return;
   const code = match[1];
-  const api = location.origin;
-
-  // 让页面知道扩展已就位
   document.documentElement.setAttribute('data-museapi-video-ext', '1');
-
   const post = (payload) => {
     window.postMessage({ source: 'museapi-video-ext', ...payload }, location.origin);
   };
-
-  chrome.runtime.sendMessage({ type: 'MUSE_BIND', api, code }, (resp) => {
+  chrome.runtime.sendMessage({ type: 'MUSE_BIND_SAFE', code, label: '' }, (resp) => {
     if (chrome.runtime.lastError) {
       post({ type: 'error', message: chrome.runtime.lastError.message });
       return;
