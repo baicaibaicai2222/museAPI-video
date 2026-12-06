@@ -65,10 +65,18 @@ const checks = [
 let fail = 0;
 for (const [name, ok] of checks) { console.log(`${ok ? '✅' : '❌'} ${name}`); if (!ok) fail++; }
 
+// 管理员登录凭据只能从环境变量读取，没有就报错退出，不留默认值
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
+  console.error('缺少必需环境变量 ADMIN_EMAIL / ADMIN_PASSWORD，请先设置再运行本脚本');
+  process.exit(1);
+}
+
 // 通过接口确认作品库能读到
 const res = await realFetch('http://127.0.0.1:8787/api/auth/login', {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ email: 'admin@muse.local', password: 'admin123456' }),
+  body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
 });
 const { token } = await res.json();
 const jobsRes = await realFetch('http://127.0.0.1:8787/api/jobs?pageSize=5', { headers: { Authorization: `Bearer ${token}` } });

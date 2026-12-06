@@ -91,8 +91,10 @@ async function readAllCookies(port = CDP_PORT) {
   }
 }
 
-/** 优雅关闭 Chrome（只关有窗口的主进程），必要时强杀 */
-async function stopChrome() {
+/** 优雅关闭 Chrome（只关有窗口的主进程）。
+ * 只有调用方显式传入 allowForce=true（即请求体 confirm:true）时才强杀；
+ * 否则只做 CloseMainWindow，等待后仍在运行则返回 ok:false，不强杀。 */
+async function stopChrome(allowForce = false) {
   try {
     await execFileP('powershell', ['-NoProfile', '-Command',
       "Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.CloseMainWindow() | Out-Null }",
@@ -107,7 +109,12 @@ async function stopChrome() {
     if (running === 0) return { ok: true, forced: false };
   }
 
-  // 兜底强杀
+  // 未经显式确认不强杀：只做 CloseMainWindow，仍在运行则如实返回失败
+  if (!allowForce) {
+    return { ok: false, forced: false, note: 'Chrome 未能在等待时间内退出；如需强杀，请在请求体中显式传 confirm:true' };
+  }
+
+  // 兜底强杀（仅 allowForce=true 时到达此处）
   try {
     await execFileP('taskkill', ['/IM', 'chrome.exe', '/F'], { timeout: 10000 });
     await sleep(2000);
@@ -186,54 +193,32 @@ r.get('/chrome/profiles', requireAuth, requireAdmin, (_req, res) => {
   res.json({ profiles: listChromeProfiles(), userDataDir: userDataDir() });
 });
 
-/* ------------------- 扫描本机正在监听的 CDP 端口 ------------------- */
+/* ------------------- 只检查默认 CDP 端口 9222 ------------------- */
 r.post('/chrome/scan', requireAuth, requireAdmin, async (_req, res) => {
-  let ports = [];
-  try {
-    const { stdout } = await execFileP('powershell', ['-NoProfile', '-Command',
-      'Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty LocalPort | Sort-Object -Unique',
-    ], { timeout: 15000 });
-    ports = String(stdout)
-      .split(/\r?\n/)
-      .map((s) => parseInt(s.trim(), 10))
-      .filter((n) => Number.isInteger(n) && n > 0 && n < 65536);
-  } catch (e) {
-    return res.status(500).json({ error: `读取端口列表失败：${e.message}` });
-  }
-
-  // 排除本项目自己的端口，避免误导
-  const skip = new Set([8787, 18610, 19210, 5173]);
-  const candidates = [...new Set(ports)].filter((p) => !skip.has(p));
+  // 只扫默认 9222 端口，不枚举本机全部监听端口。
+  const port = CDP_PORT;
+  const v = await cdpVersion(port, 700);
 
   const found = [];
-  await Promise.all(candidates.map(async (port) => {
-    const v = await cdpVersion(port, 700);
-    if (v && v.webSocketDebuggerUrl) {
-      found.push({
-        port,
-        browser: v.Browser || 'Chromium',
-        // 顺便看看这个浏览器里有没有 muse.ai 的 cookie
-        hasMuse: null,
-      });
-    }
-  }));
-
-  // 对找到的端口逐个检查是否有 muse.ai 登录态（并发，单个失败不影响整体）
-  await Promise.all(found.map(async (item) => {
+  if (v && v.webSocketDebuggerUrl) {
+    const item = {
+      port,
+      browser: v.Browser || 'Chromium',
+      hasMuse: null,
+    };
     try {
-      const cookies = await readAllCookies(item.port);
+      const cookies = await readAllCookies(port);
       const museCookies = pickMuseCookies(cookies);
       item.hasMuse = museCookies.some((c) => c.name === 'hatch_sess');
       item.museCookies = museCookies.length;
     } catch {
       item.hasMuse = null;
     }
-  }));
-
-  found.sort((a, b) => (b.hasMuse === true) - (a.hasMuse === true) || a.port - b.port);
+    found.push(item);
+  }
 
   res.json({
-    scanned: candidates.length,
+    scanned: 1,
     ports: found,
   });
 });
@@ -294,8 +279,8 @@ r.post('/chrome/restart-bind', requireAuth, requireAdmin, async (req, res) => {
   let restarted = false;
 
   if (!ver) {
-    const stop = await stopChrome();
-    if (!stop.ok) return res.status(500).json({ error: 'Chrome 无法关闭，请手动退出后重试' });
+    const stop = await stopChrome(req.body?.confirm === true);
+    if (!stop.ok) return res.status(500).json({ error: stop.note || 'Chrome 无法关闭，请手动退出后重试' });
     try {
       ver = await startChromeWithDebug(CDP_PORT, profileDir);
       restarted = true;
@@ -348,11 +333,11 @@ r.post('/chrome/restart-bind', requireAuth, requireAdmin, async (req, res) => {
 });
 
 /* --------------------- 关闭调试模式（重启成普通 Chrome） --------------------- */
-r.post('/chrome/close-debug', requireAuth, requireAdmin, async (_req, res) => {
+r.post('/chrome/close-debug', requireAuth, requireAdmin, async (req, res) => {
   const ver = await cdpVersion();
   if (!ver) return res.json({ ok: true, note: '当前不是调试模式' });
-  const stop = await stopChrome();
-  if (!stop.ok) return res.status(500).json({ error: 'Chrome 无法关闭' });
+  const stop = await stopChrome(req.body?.confirm === true);
+  if (!stop.ok) return res.status(500).json({ error: stop.note || 'Chrome 无法关闭' });
   // 普通启动（不带调试端口）
   const exe = chromePath();
   if (exe) {

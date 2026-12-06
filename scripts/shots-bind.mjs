@@ -9,6 +9,14 @@ const OUT = path.resolve('shots');
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// 管理员登录凭据只能从环境变量读取，没有就报错退出，不留默认值
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
+  console.error('缺少必需环境变量 ADMIN_EMAIL / ADMIN_PASSWORD，请先设置再运行本脚本');
+  process.exit(1);
+}
+
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: 'new',
@@ -23,8 +31,8 @@ try {
 
   // 登录
   await page.goto(BASE + '/login', { waitUntil: 'networkidle0' });
-  await page.type('input[type=email]', 'admin@muse.local');
-  await page.type('input[type=password]', 'admin123456');
+  await page.type('input[type=email]', ADMIN_EMAIL);
+  await page.type('input[type=password]', ADMIN_PASSWORD);
   await page.click('button[type=submit]');
   await page.waitForFunction(() => location.pathname === '/studio', { timeout: 15000 });
 

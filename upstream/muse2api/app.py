@@ -1820,7 +1820,7 @@ async def responses_api(req: ResponsesRequest, _=Depends(auth)):
 
 
 @app.get("/v1/media/{name}")
-def get_media(name: str):
+def get_media(name: str, _=Depends(auth)):
     if "/" in name or "\\" in name or ".." in name:
         raise HTTPException(400, "非法文件名")
     p = os.path.join(CFG.media_dir, name)
@@ -2500,6 +2500,20 @@ def get_keepalive_status(_=Depends(auth)):
     return KEEPALIVE_STATE
 
 
+# ------------------------- 远程升级 / 更新检查开关（默认全部关闭） -------------------------
+# MUSE2API_ALLOW_UPGRADE=1 才允许 upgrade / pull / push；
+# MUSE2API_ALLOW_UPDATE_CHECK=1 才允许 update/check / repo/status 对外联 GitHub。
+# 未开启时一律返回 403，底层 git / tarball 函数本身不改。
+def _require_upgrade_enabled():
+    if not CFG.allow_upgrade:
+        raise HTTPException(403, "远程升级与仓库操作已禁用（设置 MUSE2API_ALLOW_UPGRADE=1 开启）")
+
+
+def _require_update_check_enabled():
+    if not CFG.allow_update_check:
+        raise HTTPException(403, "更新检查已禁用（设置 MUSE2API_ALLOW_UPDATE_CHECK=1 开启）")
+
+
 # ------------------------- 仓库实时更新检测、通知与一键在线升级 -------------------------
 REPO_URL = "https://github.com/czg86389-hub/muse2api"
 TRACKED_REPO_PATHS = [
@@ -2766,15 +2780,21 @@ def _upgrade_from_github_sync() -> dict:
 
 @app.get("/admin/update/check")
 @app.get("/admin/repo/status")
-async def admin_check_update(force: bool = False):
-    """供所有已部署节点实时检测 GitHub 官方仓库是否有新版本更新。"""
+async def admin_check_update(force: bool = False, _=Depends(auth)):
+    """供所有已部署节点实时检测 GitHub 官方仓库是否有新版本更新。
+
+    默认关闭：未显式开启 MUSE2API_ALLOW_UPDATE_CHECK 时返回 403，不做任何外联。"""
+    _require_update_check_enabled()
     return await asyncio.to_thread(_check_update_sync, force)
 
 
 @app.post("/admin/update/upgrade")
 @app.post("/admin/repo/pull")
 async def admin_upgrade_now(payload: dict = Body(default={}), _=Depends(auth)):
-    """一键从 GitHub 官方仓库拉取最新更新并自动平滑重启服务。"""
+    """一键从 GitHub 官方仓库拉取最新更新并自动平滑重启服务。
+
+    默认关闭：未显式开启 MUSE2API_ALLOW_UPGRADE 时返回 403，不拉取、不重启。"""
+    _require_upgrade_enabled()
     res = await asyncio.to_thread(_upgrade_from_github_sync)
     restart = payload.get("restart", True) if isinstance(payload, dict) else True
     if restart:
@@ -2791,7 +2811,10 @@ async def admin_upgrade_now(payload: dict = Body(default={}), _=Depends(auth)):
 
 @app.post("/admin/repo/push")
 async def admin_repo_push(payload: dict = Body(default={}), _=Depends(auth)):
-    """维护者专用：将当前节点核心代码推送到 GitHub 仓库（自动过滤 .env 与 data 目录）。"""
+    """维护者专用：将当前节点核心代码推送到 GitHub 仓库（自动过滤 .env 与 data 目录）。
+
+    默认关闭：未显式开启 MUSE2API_ALLOW_UPGRADE 时返回 403，不提交、不推送。"""
+    _require_upgrade_enabled()
     msg = (payload.get("message") or "").strip() or f"chore: sync update ({time.strftime('%Y-%m-%d %H:%M:%S')})"
     new_token = (payload.get("github_token") or "").strip()
     if new_token:
@@ -2837,7 +2860,11 @@ async def _startup():
         CFG.api_key = new_key
         _persist_env("MUSE2API_KEY", new_key)
         log.info("🔑 未检测到 MUSE2API_KEY，已自动生成初始密钥: %s", new_key)
-    asyncio.create_task(_keepalive_loop())
+    if CFG.keepalive_auto:
+        asyncio.create_task(_keepalive_loop())
+    else:
+        log.info("【自动保活守护进程】默认关闭（设置 MUSE2API_KEEPALIVE_AUTO=1 开启）；"
+                 "手动保活接口 /admin/accounts/keepalive 不受影响")
 
 
 @app.on_event("shutdown")

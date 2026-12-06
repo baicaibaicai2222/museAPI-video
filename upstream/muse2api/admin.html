@@ -2232,6 +2232,8 @@ function dismissUpdateBanner(){
 async function loadRepoStatus(force){
   try{
     let s = await api('/admin/update/check' + (force ? '?force=true' : ''));
+    // 注意：以下直接请求 api.github.com 的兜底检测只在用户手动点开仓库面板 /
+    // 点「立即重新检测更新」时才执行，不再自动轮询。
     // 若服务端网络无法直连 GitHub API，则由用户浏览器端直接请求 GitHub API 兜底检测
     if (!s.remote_sha){
       try{
@@ -2358,16 +2360,14 @@ async function loadStatus(){
   }
 }
 
-function refreshAll(){ loadStatus(); loadPool(); loadApikey(); loadRepoStatus(false); }
+// 更新检查不再自动请求：只在用户点开仓库面板或点「立即重新检测更新」时才调 loadRepoStatus。
+function refreshAll(){ loadStatus(); loadPool(); loadApikey(); }
 
 refreshAll();
 setInterval(() => {
   loadStatus(); loadPool();
   if ($('tab-tasks').classList.contains('active')) loadTasks();
 }, 8000);
-setInterval(() => {
-  loadRepoStatus(false);
-}, 60000);
 </script>
 </body>
 </html>

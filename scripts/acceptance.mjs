@@ -13,6 +13,14 @@ const call = async (p, o = {}) => {
   return { s: r.status, d };
 };
 
+// 管理员登录凭据只能从环境变量读取，没有就报错退出，不留默认值
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
+  console.error('缺少必需环境变量 ADMIN_EMAIL / ADMIN_PASSWORD，请先设置再运行本脚本');
+  process.exit(1);
+}
+
 console.log('=== 保留的页面 ===');
 for (const route of ['/create', '/canvas', '/accounts', '/login']) {
   const r = await fetch(B + route);
@@ -22,7 +30,7 @@ for (const route of ['/create', '/canvas', '/accounts', '/login']) {
 console.log('\n=== 核心接口 ===');
 const login = await call('/api/auth/login', {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ email: 'admin@muse.local', password: 'admin123456' }),
+  body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
 });
 ok('登录', login.s === 200 && !!login.d.token);
 const H = { Authorization: `Bearer ${login.d.token}`, 'Content-Type': 'application/json' };

@@ -1,6 +1,12 @@
 // 复现：创建上游任务后立即高频查询，看是否有时序 404
 const MUSE = 'http://127.0.0.1:18610';
-const H = { Authorization: 'Bearer m2a_muse_studio_local_2026', 'Content-Type': 'application/json' };
+// 上游管理密钥只能从环境变量读取，没有就报错退出，不留默认值
+const MUSE_KEY = process.env.MUSE_KEY;
+if (!MUSE_KEY) {
+  console.error('缺少必需环境变量 MUSE_KEY，请先设置再运行本脚本');
+  process.exit(1);
+}
+const H = { Authorization: `Bearer ${MUSE_KEY}`, 'Content-Type': 'application/json' };
 
 const j = async (url, opt = {}) => {
   const r = await fetch(url, { headers: H, ...opt });

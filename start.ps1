@@ -47,32 +47,35 @@ Write-Host ""
 # ---------- 1. Python 环境 ----------
 $pyExe = Join-Path $upstream '.venv\Scripts\python.exe'
 if (-not (Test-Path $pyExe)) {
-  Write-Host "[1/4] 创建 Python 虚拟环境并安装依赖…" -ForegroundColor Yellow
-  $py = "$env:LOCALAPPDATA\Programs\Python\Python311\python.exe"
-  if (-not (Test-Path $py)) { $py = 'python' }
-  & $py -m venv (Join-Path $upstream '.venv')
-  & $pyExe -m pip install -q -r (Join-Path $upstream 'requirements.txt')
+  Write-Host "[1/4] 未找到 Python 虚拟环境 upstream\muse2api\.venv，启动失败" -ForegroundColor Red
+  Write-Host "  请手动创建并安装依赖：" -ForegroundColor Yellow
+  Write-Host "    python -m venv upstream\muse2api\.venv" -ForegroundColor Yellow
+  Write-Host "    upstream\muse2api\.venv\Scripts\python.exe -m pip install -r upstream\muse2api\requirements.txt" -ForegroundColor Yellow
+  exit 1
 } else {
   Write-Host "[1/4] Python 环境就绪" -ForegroundColor DarkGray
 }
 
 # ---------- 2. 后端依赖 ----------
 if (-not (Test-Path (Join-Path $server 'node_modules'))) {
-  Write-Host "[2/4] 安装后端依赖…" -ForegroundColor Yellow
-  Push-Location $server; npm install --no-fund --no-audit; Pop-Location
+  Write-Host "[2/4] 未找到后端依赖 server\node_modules，启动失败" -ForegroundColor Red
+  Write-Host "  请手动安装依赖：cd server; npm install" -ForegroundColor Yellow
+  exit 1
 } else {
   Write-Host "[2/4] 后端依赖就绪" -ForegroundColor DarkGray
 }
 if (-not (Test-Path (Join-Path $server '.env'))) {
-  Copy-Item (Join-Path $server '.env.example') (Join-Path $server '.env')
-  Write-Host "  已从 .env.example 生成 .env，建议改掉 ADMIN_PASSWORD / JWT_SECRET" -ForegroundColor Yellow
+  Write-Host "[2/4] 未找到 server\.env，启动失败" -ForegroundColor Red
+  Write-Host "  请手动复制 server\.env.example 为 server\.env，并填入 MUSE_KEY / JWT_SECRET / ADMIN_EMAIL / ADMIN_PASSWORD 等必填项" -ForegroundColor Yellow
+  exit 1
 }
 
 # ---------- 3. 前端产物 ----------
 if ($Build -or -not (Test-Path (Join-Path $web 'dist\index.html'))) {
   if (-not (Test-Path (Join-Path $web 'node_modules'))) {
-    Write-Host "[3/4] 安装前端依赖…" -ForegroundColor Yellow
-    Push-Location $web; npm install --no-fund --no-audit; Pop-Location
+    Write-Host "[3/4] 未找到前端依赖 web\node_modules，构建失败" -ForegroundColor Red
+    Write-Host "  请手动安装依赖：cd web; npm install" -ForegroundColor Yellow
+    exit 1
   }
   Write-Host "[3/4] 构建前端…" -ForegroundColor Yellow
   Push-Location $web; npm run build; Pop-Location
@@ -135,7 +138,7 @@ Write-Host "---------------------------------------------" -ForegroundColor Cyan
 Write-Host " 平台入口   http://127.0.0.1:8787" -ForegroundColor White
 if ($Dev) { Write-Host " 前端调试   http://127.0.0.1:5173" -ForegroundColor White }
 Write-Host " 上游引擎   http://127.0.0.1:18610/admin" -ForegroundColor DarkGray
-Write-Host " 默认管理员 admin@muse.local / admin123456" -ForegroundColor DarkGray
+Write-Host " 管理员账号 见 server\.env 中的 ADMIN_EMAIL" -ForegroundColor DarkGray
 Write-Host " 停止服务   .\stop.ps1" -ForegroundColor DarkGray
 Write-Host "---------------------------------------------" -ForegroundColor Cyan
 Write-Host ""

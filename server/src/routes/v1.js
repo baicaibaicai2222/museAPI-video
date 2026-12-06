@@ -10,7 +10,30 @@ const r = Router();
 
 r.use(apiKeyAuth);
 
+// 只转发白名单路径；其他路径（尤其 /admin/*）一律拒绝，不转发到上游。
+const ALLOWED_PATHS = new Set([
+  '/v1/chat/completions',
+  '/v1/videos',
+  '/v1/images',
+  '/v1/images/generations',
+  '/v1/images/edits',
+  '/v1/images/variations',
+  '/v1/models',
+]);
+
+function isAllowedV1Path(pathname) {
+  if (ALLOWED_PATHS.has(pathname)) return true;
+  // /v1/videos/<id>、/v1/models/<id> 等带后缀的生图/查询路径
+  return pathname.startsWith('/v1/videos/') || pathname.startsWith('/v1/images/') || pathname.startsWith('/v1/models/');
+}
+
 r.all('/*', async (req, res) => {
+  const pathname = req.originalUrl.split('?')[0];
+  if (!isAllowedV1Path(pathname)) {
+    return res.status(404).json({
+      error: { message: `路径不在白名单内：${pathname}`, type: 'path_not_allowed' },
+    });
+  }
   const target = CFG.museBase + req.originalUrl; // originalUrl 已含 /v1/... 与 query
   const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
   const controller = new AbortController();

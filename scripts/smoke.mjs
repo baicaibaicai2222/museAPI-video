@@ -22,6 +22,14 @@ const log = (label, ok, extra = '') =>
 let pass = 0, fail = 0;
 const check = (label, cond, extra) => { cond ? pass++ : fail++; log(label, cond, extra); };
 
+// 管理员登录凭据只能从环境变量读取，没有就报错退出，不留默认值
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
+  console.error('缺少必需环境变量 ADMIN_EMAIL / ADMIN_PASSWORD，请先设置再运行本脚本');
+  process.exit(1);
+}
+
 const main = async () => {
   console.log('--- 平台冒烟测试 ---');
 
@@ -31,7 +39,7 @@ const main = async () => {
   // 管理员登录
   const login = await call('/api/auth/login', {
     method: 'POST',
-    body: { email: 'admin@muse.local', password: 'admin123456' },
+    body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
   });
   check('管理员登录', login.status === 200 && !!login.data.token, login.data?.error || '');
   const token = login.data.token;

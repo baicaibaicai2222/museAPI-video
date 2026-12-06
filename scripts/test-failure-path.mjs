@@ -12,7 +12,15 @@ const call = async (path, { method = 'GET', body, token } = {}) => {
   return { status: res.status, data: d };
 };
 
-const login = await call('/api/auth/login', { method: 'POST', body: { email: 'admin@muse.local', password: 'admin123456' } });
+// 管理员登录凭据只能从环境变量读取，没有就报错退出，不留默认值
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
+  console.error('缺少必需环境变量 ADMIN_EMAIL / ADMIN_PASSWORD，请先设置再运行本脚本');
+  process.exit(1);
+}
+
+const login = await call('/api/auth/login', { method: 'POST', body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD } });
 const token = login.data.token;
 const before = (await call('/api/auth/me', { token })).data.user.credits;
 console.log('下单前积分:', before);

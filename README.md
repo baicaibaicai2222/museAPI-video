@@ -71,9 +71,9 @@ cd museAPI-video
 | 入口 | 地址 |
 |---|---|
 | 平台 | <http://127.0.0.1:8787> |
-| 上游面板（调试用） | <http://127.0.0.1:18610/admin?key=m2a_muse_studio_local_2026> |
+| 上游面板（调试用） | <http://127.0.0.1:18610/admin?key=<上游密钥>> |
 
-默认管理员：`admin@muse.local` / `admin123456`
+默认管理员：首次启动前必须在 `server/.env` 里自行设置 `ADMIN_EMAIL` / `ADMIN_PASSWORD`，无默认值，缺失则启动失败。
 
 > 对外暴露前，务必改掉 `server/.env` 里的 `ADMIN_PASSWORD` 和 `JWT_SECRET`。
 
@@ -446,8 +446,8 @@ museAPI-video/
 |---|---|---|
 | `PORT` | 8787 | 平台端口 |
 | `MUSE_BASE` | `http://127.0.0.1:18610` | 上游地址 |
-| `MUSE_KEY` | `m2a_muse_studio_local_2026` | 上游 key（须与上游 `.env` 一致） |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@muse.local` / `admin123456` | 首次启动创建的管理员 |
+| `MUSE_KEY` | （必填，无默认值） | 上游 key（须与上游 `.env` 一致） |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | （必填，无默认值） | 首次启动创建的管理员 |
 | `JWT_SECRET` | 随机 | 登录签名密钥，**生产必换** |
 
 `upstream/muse2api/.env`：
@@ -539,12 +539,8 @@ node scripts/test-extension-logic.mjs  # 扩展逻辑（沙箱执行 background.
 - **字体**：Baloo 2 与 JetBrains Mono，自托管于 `web/public/fonts/`，遵循各自 OFL 许可。
 - **平台层**：按仓库内文件约定使用；对外部署请自行遵守 muse.ai 服务条款。
 
-<!-- felix-ai-shop:start -->
-
 ---
 
-### 🛒 Felix AI 工具小铺
+### 广告位招租
 
-各种低价 AI 工具，稳定直供 → **[felixaitools.shop/](https://felixaitools.shop/)**
-
-<!-- felix-ai-shop:end -->
+此处招租，联系方式待填写

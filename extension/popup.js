@@ -5,6 +5,18 @@
 const $ = (id) => document.getElementById(id);
 const CFG_KEY = 'muse_studio_bind_cfg';
 
+// 只允许本机平台地址，或 https 开头的用户自有域名；
+// http 明文外网地址和空地址直接拒绝。
+function isAllowedApiAddress(api) {
+  if (!api) return false;
+  if (api === 'http://127.0.0.1:8787' || api === 'https://127.0.0.1:8787') return true;
+  let u;
+  try { u = new URL(api); } catch { return false; }
+  if (u.protocol !== 'https:') return false;
+  // 仅接受带域名的 https 地址，拒绝 IP/无域名等含糊形式
+  return /^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(u.hostname);
+}
+
 const log = (msg, cls = '') => {
   const el = $('log');
   el.textContent = msg;
@@ -25,6 +37,7 @@ $('go').addEventListener('click', async () => {
   const label = $('label').value.trim();
 
   if (!api) return log('请先填平台地址', 'err');
+  if (!isAllowedApiAddress(api)) return log('平台地址不合法：只允许 http(s)://127.0.0.1:8787 或 https 开头的自有域名，http 明文外网地址不允许', 'err');
   if (!code) return log('请先填绑定码', 'err');
 
   $('go').disabled = true;

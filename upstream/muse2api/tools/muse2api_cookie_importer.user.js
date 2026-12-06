@@ -2,19 +2,16 @@
 // @name         Muse2API Cookie 导入助手
 // @namespace    https://github.com/czg86389-hub/muse2api
 // @version      1.1.2
-// @description  在 muse.ai 网页上一键导出并推送核心 Cookie 至 muse2api 账号池，支持现代化悬浮面板、状态指示与剪贴板备份
+// @description  在 muse.ai 网页上一键导出并推送核心 Cookie 至 muse2api 账号池，支持现代化悬浮面板与状态指示
 // @author       MUSE2API Contributors
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
-// @updateURL    https://raw.githubusercontent.com/czg86389-hub/muse2api/main/tools/muse2api_cookie_importer.user.js
-// @downloadURL  https://raw.githubusercontent.com/czg86389-hub/muse2api/main/tools/muse2api_cookie_importer.user.js
 // @grant        GM_cookie
-// @grant        GM_setClipboard
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
-// @connect      *
+// NOTE: 已删通配 connect 声明；脚本只向用户在面板里填的 base 地址发请求。
 // @run-at       document-end
 // ==/UserScript==
 
@@ -148,13 +145,8 @@
         return;
       }
 
-      const cookieStr = Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ');
-      if (typeof GM_setClipboard === 'function') {
-        GM_setClipboard(cookieStr);
-      }
-
       if (!base) {
-        showToast('✓ 完整 Cookie 已复制到剪贴板！请在上方配置服务地址以启用一键入库。', 'ok');
+        showToast('请先在上方配置服务地址以启用一键入库（完整 Cookie 不再复制到剪贴板）。', 'err');
         return;
       }
 
@@ -194,7 +186,7 @@
         return;
       }
       if (!r.ok) {
-        showToast(`推送失败 (HTTP ${r.status})：${txt.slice(0, 80)}。已复制 Cookie 到剪贴板！`, 'err');
+        showToast(`推送失败 (HTTP ${r.status})：${txt.slice(0, 80)}。`, 'err');
         return;
       }
 
@@ -203,7 +195,7 @@
       showToast(`✓ 账号成功导入 muse2api！\nID: ${a.id || '?'}\n有效期至: ${expDate}`, 'ok');
       updateStatusBadge();
     } catch (e) {
-      showToast(`请求异常：${e.message || e}。已自动复制 Cookie 到剪贴板！`, 'err');
+      showToast(`请求异常：${e.message || e}。`, 'err');
     } finally {
       if (btnEl) {
         btnEl.disabled = false;
@@ -301,10 +293,6 @@
           </button>
 
           <div style="display:flex; gap:8px;">
-            <button id="muse-action-copy" style="flex:1; padding:7px 0; border:1px solid #334155; border-radius:8px;
-                    background:#0f172a; color:#cbd5e1; font-size:12px; cursor:pointer; transition:all 0.2s;">
-              📋 仅复制 Cookie
-            </button>
             <button id="muse-action-save" style="flex:1; padding:7px 0; border:1px solid #334155; border-radius:8px;
                     background:#0f172a; color:#cbd5e1; font-size:12px; cursor:pointer; transition:all 0.2s;">
               💾 保存配置
@@ -346,17 +334,6 @@
     document.getElementById('muse-action-save').onclick = () => {
       saveInputs();
       showToast('✓ 配置已保存！', 'ok');
-    };
-
-    document.getElementById('muse-action-copy').onclick = async () => {
-      const { cookies } = await getCookies();
-      const str = Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ');
-      if (str) {
-        if (typeof GM_setClipboard === 'function') GM_setClipboard(str);
-        showToast('✓ 完整 Cookie 已复制到剪贴板！', 'ok');
-      } else {
-        showToast('未检测到任何 Cookie！', 'err');
-      }
     };
 
     document.getElementById('muse-action-push').onclick = function () {

@@ -93,12 +93,17 @@ app.use((err, _req, res, _next) => {
 
 /* ------------------------------ 引导数据 ------------------------------ */
 function bootstrap() {
-  const email = (process.env.ADMIN_EMAIL || 'admin@muse.local').toLowerCase();
-  const password = process.env.ADMIN_PASSWORD || 'admin123456';
-  const existing = findUserByEmail(email);
+  // 管理员账号只能从环境变量来，没有就启动失败，绝不给默认值
+  const email = process.env.ADMIN_EMAIL;
+  const password = process.env.ADMIN_PASSWORD;
+  if (!email || !password) {
+    console.error('[server] 缺少必需环境变量 ADMIN_EMAIL / ADMIN_PASSWORD，无法创建管理员，启动失败');
+    process.exit(1);
+  }
+  const existing = findUserByEmail(email.toLowerCase());
   if (!existing) {
-    createUser({ email, password, name: '管理员', role: 'admin', credits: 10000 });
-    console.log(`[server] 已创建管理员：${email} / ${password}`);
+    createUser({ email: email.toLowerCase(), password, name: '管理员', role: 'admin', credits: 10000 });
+    console.log(`[server] 已创建管理员：${email.toLowerCase()}`);
   }
   const n = db.prepare('SELECT COUNT(*) n FROM users').get().n;
   console.log(`[server] 用户总数 ${n}，媒体目录 ${MEDIA_DIR}`);

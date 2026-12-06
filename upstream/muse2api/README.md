@@ -237,7 +237,7 @@ Authorization: Bearer <你的MUSE2API_KEY>
 
 ```bash
 curl -X POST "http://localhost:18610/v1/chat/completions" \
-  -H "Authorization: Bearer m2a_your_secret_key" \
+  -H "Authorization: Bearer m2a_..." \
   -H "Content-Type: application/json" \
   -d '{
     "model": "muse-spark",
@@ -252,7 +252,7 @@ curl -X POST "http://localhost:18610/v1/chat/completions" \
 
 ```bash
 curl -X POST "http://localhost:18610/v1/images/generations" \
-  -H "Authorization: Bearer m2a_your_secret_key" \
+  -H "Authorization: Bearer m2a_..." \
   -H "Content-Type: application/json" \
   -d '{
     "model": "muse-image",
@@ -281,7 +281,7 @@ curl -X POST "http://localhost:18610/v1/images/generations" \
 
 ```bash
 curl -X POST "http://localhost:18610/v1/images/generations" \
-  -H "Authorization: Bearer m2a_your_secret_key" \
+  -H "Authorization: Bearer m2a_..." \
   -H "Content-Type: application/json" \
   -d '{
     "model": "muse-image",
@@ -298,7 +298,7 @@ curl -X POST "http://localhost:18610/v1/images/generations" \
 
 ```bash
 curl -X POST "http://localhost:18610/v1/images/edits" \
-  -H "Authorization: Bearer m2a_your_secret_key" \
+  -H "Authorization: Bearer m2a_..." \
   -F "prompt=结合两张参考图生成一张新图" \
   -F "image=@subject.png" \
   -F "image=@style.png"
@@ -309,7 +309,7 @@ curl -X POST "http://localhost:18610/v1/images/edits" \
 - **第一步：创建生成任务**
   ```bash
   curl -X POST "http://localhost:18610/v1/videos" \
-    -H "Authorization: Bearer m2a_your_secret_key" \
+    -H "Authorization: Bearer m2a_..." \
     -H "Content-Type: application/json" \
     -d '{
       "prompt": "金色的枫叶在微风中轻盈飘落，阳光穿透树梢",
@@ -322,7 +322,7 @@ curl -X POST "http://localhost:18610/v1/images/edits" \
   多图参考视频在同一个请求中使用有序的 `images` 数组；这里支持的是多张图片作为视频参考，不支持上传视频文件作为参考：
   ```bash
   curl -X POST "http://localhost:18610/v1/videos" \
-    -H "Authorization: Bearer m2a_your_secret_key" \
+    -H "Authorization: Bearer m2a_..." \
     -H "Content-Type: application/json" \
     -d '{
       "prompt": "让第一张图的主体在第二张图的场景与配色中运动",
@@ -338,7 +338,7 @@ curl -X POST "http://localhost:18610/v1/images/edits" \
 - **第二步：轮询任务进度**
   ```bash
   curl "http://localhost:18610/v1/videos/task_xyz789" \
-    -H "Authorization: Bearer m2a_your_secret_key"
+    -H "Authorization: Bearer m2a_..."
   ```
   完成时返回：
   ```json
@@ -373,7 +373,7 @@ curl -X POST "http://localhost:18610/v1/images/edits" \
 - 视频任务若第一个素材是图片，以它作为主要起始画面；成品绝不会是本次上传的素材本身（按内容哈希排除）。
 
 ```bash
-curl -X POST "http://localhost:18610/v1/videos"   -H "Authorization: Bearer m2a_your_secret_key"   -H "Content-Type: application/json"   -d '{
+curl -X POST "http://localhost:18610/v1/videos"   -H "Authorization: Bearer m2a_..."   -H "Content-Type: application/json"   -d '{
     "prompt": "参考视频的运镜节奏，配合音频的情绪，生成一段新的城市夜景",
     "videos": [{"url": "https://example.com/ref.mp4"}],
     "audios": [{"url": "https://example.com/bgm.mp3"}],

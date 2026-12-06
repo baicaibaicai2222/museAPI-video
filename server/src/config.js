@@ -7,17 +7,27 @@ export const ROOT = path.resolve(__dirname, '..');
 
 const num = (v, d) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? d : Number(v));
 
+// 必需的敏感配置：只能从环境变量读取，没有就直接报错退出，绝不给默认值、绝不自动生成
+const required = (name) => {
+  const v = process.env[name];
+  if (!v) {
+    console.error(`[config] 缺少必需环境变量 ${name}，请在 server/.env 中设置后重新启动`);
+    process.exit(1);
+  }
+  return v;
+};
+
 export const CFG = {
   port: num(process.env.PORT, 8787),
   host: process.env.HOST || '127.0.0.1',
 
   // 上游引擎 muse2api
   museBase: (process.env.MUSE_BASE || 'http://127.0.0.1:18610').replace(/\/+$/, ''),
-  museKey: process.env.MUSE_KEY || 'm2a_your_secret_admin_key_here',
+  museKey: required('MUSE_KEY'),
 
   // 平台自身
-  jwtSecret: process.env.JWT_SECRET || 'dev-secret-change-me',
-  jwtDays: num(process.env.JWT_DAYS, 14),
+  jwtSecret: required('JWT_SECRET'),
+  jwtDays: num(process.env.JWT_DAYS, 1),
 
   dataDir: process.env.DATA_DIR || path.join(ROOT, 'data'),
   publicBase: (process.env.PUBLIC_BASE || '').replace(/\/+$/, ''),
@@ -30,8 +40,8 @@ export const CFG = {
   },
   signupCredits: num(process.env.SIGNUP_CREDITS, 100),
 
-  // 允许自助注册
-  allowRegister: (process.env.ALLOW_REGISTER ?? '1') !== '0',
+  // 允许自助注册（默认关闭，需显式设为 1 才开放）
+  allowRegister: (process.env.ALLOW_REGISTER ?? '0') !== '0',
 
   // 默认时长/画幅
   videoDurations: [5, 6, 8, 10],

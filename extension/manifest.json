@@ -7,8 +7,7 @@
   "host_permissions": [
     "https://muse.ai/*",
     "https://*.muse.ai/*",
-    "http://*/*",
-    "https://*/*"
+    "http://127.0.0.1:8787/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -19,7 +18,7 @@
   },
   "content_scripts": [
     {
-      "matches": ["http://*/*", "https://*/*"],
+      "matches": ["https://muse.ai/*", "https://*.muse.ai/*", "http://127.0.0.1:8787/*"],
       "js": ["content.js"],
       "run_at": "document_idle"
     }

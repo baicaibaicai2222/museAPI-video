@@ -65,11 +65,14 @@ def _detect_chromium() -> str:
 @dataclass
 class Config:
     base_dir: str = field(default_factory=lambda: _env("MUSE2API_HOME", _DEFAULT_BASE_DIR))
-    host: str = field(default_factory=lambda: _env("MUSE2API_HOST", "0.0.0.0"))
+    host: str = field(default_factory=lambda: _env("MUSE2API_HOST", "127.0.0.1"))
     port: int = field(default_factory=lambda: int(_env("MUSE2API_PORT", "18610")))
 
     # 浏览器
     chromium: str = field(default_factory=_detect_chromium)
+    # CDP 只绑回环：engine.py 启动 Chromium 时只传 --remote-debugging-port，
+    # 不传 --remote-debugging-address，Chromium 默认只监听回环；engine 也只
+    # 通过 http://127.0.0.1:<端口> 连接。这里没有单独的 CDP host 配置项可改。
     cdp_port: int = field(default_factory=lambda: int(_env("MUSE2API_CDP_PORT", "19210")))
     home_dir: str = field(default_factory=lambda: _env("MUSE2API_HOME_DIR", os.path.expanduser("~")))
     extra_path: str = field(default_factory=lambda: _env("MUSE2API_EXTRA_PATH", "/snap/bin"))
@@ -118,6 +121,20 @@ class Config:
     # 若目标模型行为有变，可设 MUSE2API_TOOL_PROTOCOL=1 打开这层适配再试。
     tool_protocol: bool = field(
         default_factory=lambda: _env("MUSE2API_TOOL_PROTOCOL", "0").strip() != "0")
+
+    # 远程升级 / 仓库操作开关，**默认关闭**。
+    # 显式设为 1 才允许 POST /admin/update/upgrade、/admin/repo/pull、/admin/repo/push。
+    allow_upgrade: bool = field(
+        default_factory=lambda: _env("MUSE2API_ALLOW_UPGRADE", "0").strip() == "1")
+
+    # 更新检查开关，**默认关闭**。显式设为 1 才允许 GET /admin/update/check、
+    # /admin/repo/status 对外联 GitHub 做检查。
+    allow_update_check: bool = field(
+        default_factory=lambda: _env("MUSE2API_ALLOW_UPDATE_CHECK", "0").strip() == "1")
+
+    # 自动保活守护开关，**默认关闭**。显式设为 1 才在启动时跑 _keepalive_loop。
+    keepalive_auto: bool = field(
+        default_factory=lambda: _env("MUSE2API_KEEPALIVE_AUTO", "0").strip() == "1")
 
     # 保活设置：是否对已禁用的账号执行自动保活，**默认关闭**。
     # 开启后，被管理员在后台手动禁用的账号仍会由后台守护进程执行自动保活与 VM 唤醒，

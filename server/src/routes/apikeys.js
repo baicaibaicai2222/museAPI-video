@@ -8,6 +8,8 @@ import * as muse from '../muse.js';
 const r = Router();
 
 /* ------------------------- 平台自己的 API Key ------------------------- */
+// 注意：生成的 API Key 没有过期时间字段，不会自动过期。请定期轮换：
+// 生成新 Key 后删除旧 Key；Key 一旦泄露，立即删除并重新生成。
 const genKey = () => 'sk-xm-' + crypto.randomBytes(24).toString('base64url');
 
 r.get('/keys', requireAuth, (req, res) => {

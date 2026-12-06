@@ -1,4 +1,7 @@
-"""账号池与任务存储（JSON 落盘，原子写）。"""
+"""账号池与任务存储（JSON 落盘，原子写）。
+
+注意：data/accounts.json 以明文存储登录会话 cookie——明文存储，勿分享备份。
+落盘文件权限为 0600（仅属主可读写）。"""
 from __future__ import annotations
 
 import json
@@ -90,6 +93,10 @@ def _write(path: str, obj):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(obj, f, ensure_ascii=False, indent=1)
+        # accounts.json 存的是明文登录会话 cookie：落盘即 0600（仅属主可读写），
+        # 不随 umask 放宽。明文存储，勿分享备份。
+        if os.path.basename(path) == "accounts.json":
+            os.chmod(tmp, 0o600)
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
