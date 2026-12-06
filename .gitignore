@@ -18,6 +18,10 @@ web/dev.err.log
 # 环境配置（含密钥）—— 匹配任意层级
 .env
 **/.env
+*.env
+
+# 扩展包不再随仓库发（见 ENV_SETUP.md），由 extension/ 目录现场打包
+server/public/museapi-video-extension.zip
 
 # 本地截图与临时文件
 shots/

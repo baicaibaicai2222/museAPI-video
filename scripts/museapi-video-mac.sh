@@ -1,0 +1,291 @@
+#!/bin/bash
+# museAPI-video Mac 启动/停止/重启/状态脚本
+#
+# 用法（在仓库根目录或任意目录，脚本会自己推导仓库根目录）：
+#   ./scripts/museapi-video-mac.sh start | stop | restart | status
+#
+# 首次使用前请先手动做三件事（脚本不会自动联网装东西）：
+#   chmod +x scripts/museapi-video-mac.sh
+#   python3.11 -m venv upstream/muse2api/.venv
+#   upstream/muse2api/.venv/bin/pip install -r upstream/muse2api/requirements.txt
+#   cd web && npm install && npm run build && cd ..
+#
+# .env 单独存放，见仓库根目录 ENV_SETUP.md：
+#   真实密钥只存在本机 ~/.museapi-video/server.env 和 ~/.museapi-video/upstream.env，
+#   启动时脚本把它们复制到 server/.env 和 upstream/muse2api/.env。
+#   如果那两个文件不存在，脚本会自动随机生成 ADMIN_PASSWORD、JWT_SECRET、MUSE_KEY
+#   并写进去，生成后只显示一次，请自己记好。
+#   扩展包不再随仓库发：server/public/museapi-video-extension.zip 已删除，
+#   需要扩展时从仓库 extension/ 目录现场加载已解压的扩展程序，
+#   或用 scripts/build-extension.ps1 现场打包。
+#
+# 本脚本不写任何真实密钥，不访问任何外部地址，
+# 只用 curl 检查本机 127.0.0.1 的健康接口。
+
+set -u
+
+# ---- 路径推导：不写死 /Users/xxx，用脚本位置推仓库根目录 ----
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+HOME_DIR="$HOME/.museapi-video"
+SERVER_ENV_HOME="$HOME_DIR/server.env"
+UPSTREAM_ENV_HOME="$HOME_DIR/upstream.env"
+SERVER_ENV="$ROOT/server/.env"
+UPSTREAM_ENV="$ROOT/upstream/muse2api/.env"
+UPSTREAM_LOG="$HOME_DIR/upstream.log"
+SERVER_LOG="$HOME_DIR/server.log"
+UPSTREAM_PID="$HOME_DIR/upstream.pid"
+SERVER_PID="$HOME_DIR/server.pid"
+
+UPSTREAM_URL="http://127.0.0.1:18610/healthz"
+SERVER_URL="http://127.0.0.1:8787/api/health"
+
+die() { echo "[错误] $*" >&2; exit 1; }
+info() { echo "[信息] $*"; }
+
+# 从 env 文件里取某个键的值（不输出整文件，避免泄露密钥）
+env_value() {
+  local file="$1" key="$2"
+  grep -E "^${key}=" "$file" 2>/dev/null | head -n 1 | cut -d= -f2- | tr -d '\r'
+}
+
+# ---- 1. 检查前置依赖 ----
+check_deps() {
+  if command -v python3.11 >/dev/null 2>&1; then
+    PYTHON=python3.11
+  elif command -v python3 >/dev/null 2>&1; then
+    PYTHON=python3
+    info "未找到 python3.11，改用 python3（建议装 Python 3.11）"
+  else
+    die "找不到 python3，请先装 Python 3.11（https://www.python.org/downloads/）"
+  fi
+  command -v node >/dev/null 2>&1 || die "找不到 node，请先装 Node.js 20+（https://nodejs.org/）"
+  command -v npm >/dev/null 2>&1 || die "找不到 npm，请先装 Node.js 20+（https://nodejs.org/）"
+  if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] \
+    || command -v google-chrome >/dev/null 2>&1 \
+    || command -v chromium >/dev/null 2>&1; then
+    : # Chrome 已就位
+  else
+    die "找不到 Chrome，请先装 Google Chrome（上游要用它驱动 muse.ai 网页端）"
+  fi
+}
+
+# ---- 2. 处理 .env：不存在就生成，存在就直接复制 ----
+ensure_env() {
+  mkdir -p "$HOME_DIR"
+  local generated=0
+  local admin_pw jwt_secret muse_key
+
+  if [ ! -f "$SERVER_ENV_HOME" ] || [ ! -f "$UPSTREAM_ENV_HOME" ]; then
+    info "正在生成随机密钥（只显示这一次，请自己记好）…"
+    admin_pw="$("$PYTHON" -c "import secrets,string; print(''.join(secrets.choice(string.ascii_letters+string.digits) for _ in range(20)))")"
+    jwt_secret="$("$PYTHON" -c "import secrets; print(secrets.token_hex(32))")"
+    muse_key="m2a_$("$PYTHON" -c "import secrets; print(secrets.token_urlsafe(32))")"
+    generated=1
+  fi
+
+  if [ ! -f "$SERVER_ENV_HOME" ]; then
+    cat > "$SERVER_ENV_HOME" <<EOF
+HOST=127.0.0.1
+PORT=8787
+MUSE_BASE=http://127.0.0.1:18610
+MUSE_KEY=$muse_key
+JWT_SECRET=$jwt_secret
+JWT_DAYS=1
+ADMIN_EMAIL=admin@muse.local
+ADMIN_PASSWORD=$admin_pw
+ALLOW_REGISTER=0
+EOF
+    chmod 600 "$SERVER_ENV_HOME"
+    info "已生成 $SERVER_ENV_HOME（ADMIN_EMAIL 还是占位值，请改成你自己的邮箱）"
+  fi
+
+  if [ ! -f "$UPSTREAM_ENV_HOME" ]; then
+    # MUSE2API_KEY 必须和 server.env 里的 MUSE_KEY 一致
+    local key_for_upstream
+    key_for_upstream="$(env_value "$SERVER_ENV_HOME" MUSE_KEY)"
+    cat > "$UPSTREAM_ENV_HOME" <<EOF
+MUSE2API_KEY=$key_for_upstream
+MUSE2API_HOST=127.0.0.1
+MUSE2API_PORT=18610
+MUSE2API_CDP_PORT=19210
+MUSE2API_IMAGE_TIMEOUT=240
+MUSE2API_VIDEO_TIMEOUT=600
+MUSE2API_CHAT_TIMEOUT=300
+MUSE2API_CONCURRENCY=2
+MUSE2API_KEEPALIVE_DISABLED_ACCOUNTS=0
+MUSE2API_REF_IMAGE_LOCAL_FILES=0
+MUSE2API_REF_IMAGE_PRIVATE_FETCH=0
+EOF
+    chmod 600 "$UPSTREAM_ENV_HOME"
+    info "已生成 $UPSTREAM_ENV_HOME"
+  fi
+
+  # 两边 Key 必须一致，否则平台调不动上游
+  local server_key upstream_key
+  server_key="$(env_value "$SERVER_ENV_HOME" MUSE_KEY)"
+  upstream_key="$(env_value "$UPSTREAM_ENV_HOME" MUSE2API_KEY)"
+  [ -n "$server_key" ] || die "server.env 里没有 MUSE_KEY，请检查 $SERVER_ENV_HOME"
+  [ -n "$upstream_key" ] || die "upstream.env 里没有 MUSE2API_KEY，请检查 $UPSTREAM_ENV_HOME"
+  [ "$server_key" = "$upstream_key" ] || die "MUSE_KEY 和 MUSE2API_KEY 不一致，请把两者改成同一个值（见 ENV_SETUP.md）"
+
+  cp "$SERVER_ENV_HOME" "$SERVER_ENV"
+  cp "$UPSTREAM_ENV_HOME" "$UPSTREAM_ENV"
+  chmod 600 "$SERVER_ENV" "$UPSTREAM_ENV"
+  info "已把 ~/.museapi-video/*.env 复制到 server/.env 和 upstream/muse2api/.env"
+
+  if [ "$generated" = "1" ]; then
+    echo "--------------------------------------------------"
+    echo "本次自动生成的密钥（只显示这一次，请自己记好）："
+    echo "  ADMIN_PASSWORD=$admin_pw"
+    echo "  JWT_SECRET=$jwt_secret"
+    echo "  MUSE_KEY=$muse_key"
+    echo "  （MUSE2API_KEY 与 MUSE_KEY 相同）"
+    echo "  ADMIN_EMAIL 现在是占位值 admin@muse.local，"
+    echo "  请改 ~/.museapi-video/server.env 里的 ADMIN_EMAIL 再重启。"
+    echo "--------------------------------------------------"
+  fi
+}
+
+# ---- 3. 检查 venv 和前端构建产物 ----
+check_prereqs() {
+  if [ ! -x "$ROOT/upstream/muse2api/.venv/bin/python" ]; then
+    die "找不到上游虚拟环境：请先手动跑
+  python3.11 -m venv upstream/muse2api/.venv
+  upstream/muse2api/.venv/bin/pip install -r upstream/muse2api/requirements.txt"
+  fi
+  if [ ! -f "$ROOT/web/dist/index.html" ]; then
+    die "找不到前端构建产物 web/dist/index.html：请先手动跑
+  cd web && npm install && npm run build"
+  fi
+}
+
+pid_alive() {
+  local pidfile="$1"
+  [ -f "$pidfile" ] || return 1
+  local pid
+  pid="$(cat "$pidfile" 2>/dev/null)"
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+wait_health() {
+  local url="$1" name="$2" tries=0
+  while [ "$tries" -lt 60 ]; do
+    if curl -fsS --max-time 2 "$url" >/dev/null 2>&1; then
+      info "$name 健康检查通过：$url"
+      return 0
+    fi
+    tries=$((tries + 1))
+    sleep 1
+  done
+  die "$name 60 秒内健康检查没通过，请看日志：$UPSTREAM_LOG 或 $SERVER_LOG"
+}
+
+do_start() {
+  check_deps
+  ensure_env
+  check_prereqs
+
+  # ---- 先起上游 ----
+  if pid_alive "$UPSTREAM_PID"; then
+    info "上游已在运行（pid $(cat "$UPSTREAM_PID")），跳过启动"
+  else
+    info "正在启动上游（127.0.0.1:18610）…"
+    (cd "$ROOT/upstream/muse2api" && nohup ./.venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 18610 > "$UPSTREAM_LOG" 2>&1 & echo $! > "$UPSTREAM_PID")
+    sleep 2
+    pid_alive "$UPSTREAM_PID" || die "上游启动失败，请看日志：$UPSTREAM_LOG"
+    wait_health "$UPSTREAM_URL" "上游"
+  fi
+
+  # ---- 再起平台 ----
+  if pid_alive "$SERVER_PID"; then
+    info "平台已在运行（pid $(cat "$SERVER_PID")），跳过启动"
+  else
+    info "正在启动平台（127.0.0.1:8787）…"
+    (cd "$ROOT/server" && nohup node src/index.js > "$SERVER_LOG" 2>&1 & echo $! > "$SERVER_PID")
+    sleep 2
+    pid_alive "$SERVER_PID" || die "平台启动失败，请看日志：$SERVER_LOG"
+    wait_health "$SERVER_URL" "平台"
+  fi
+
+  echo "--------------------------------------------------"
+  echo "启动完成："
+  echo "  平台：http://127.0.0.1:8787"
+  echo "  上游：http://127.0.0.1:18610/healthz"
+  echo "  日志：$UPSTREAM_LOG / $SERVER_LOG"
+  echo "--------------------------------------------------"
+}
+
+kill_pidfile() {
+  local pidfile="$1" name="$2"
+  if [ -f "$pidfile" ]; then
+    local pid
+    pid="$(cat "$pidfile" 2>/dev/null)"
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+      info "已停止 $name（pid $pid）"
+    fi
+    rm -f "$pidfile"
+  fi
+}
+
+do_stop() {
+  kill_pidfile "$SERVER_PID" "平台"
+  kill_pidfile "$UPSTREAM_PID" "上游"
+  # 兜底：只杀匹配 18610 / 8787 的本项目进程，不碰用户别的 node/python
+  local p
+  for p in $(pgrep -f "uvicorn app:app --host 127.0.0.1 --port 18610" 2>/dev/null || true); do
+    kill "$p" 2>/dev/null || true
+    info "已停止上游兜底进程（pid $p）"
+  done
+  for p in $(pgrep -f "node src/index.js" 2>/dev/null || true); do
+    # 只杀在仓库 server 目录下跑的那一个
+    if ps -o args= -p "$p" 2>/dev/null | grep -q "$ROOT/server"; then
+      kill "$p" 2>/dev/null || true
+      info "已停止平台兜底进程（pid $p）"
+    fi
+  done
+  info "已停止"
+}
+
+do_status() {
+  echo "上游："
+  if pid_alive "$UPSTREAM_PID"; then
+    echo "  运行中，pid $(cat "$UPSTREAM_PID")"
+  else
+    echo "  已停"
+  fi
+  if curl -fsS --max-time 2 "$UPSTREAM_URL" >/dev/null 2>&1; then
+    echo "  健康检查：通过（$UPSTREAM_URL）"
+  else
+    echo "  健康检查：不通（$UPSTREAM_URL）"
+  fi
+  echo "平台："
+  if pid_alive "$SERVER_PID"; then
+    echo "  运行中，pid $(cat "$SERVER_PID")"
+  else
+    echo "  已停"
+  fi
+  if curl -fsS --max-time 2 "$SERVER_URL" >/dev/null 2>&1; then
+    echo "  健康检查：通过（$SERVER_URL）"
+  else
+    echo "  健康检查：不通（$SERVER_URL）"
+  fi
+}
+
+usage() {
+  echo "用法：$0 start | stop | restart | status"
+  echo "  start   先起上游（18610），再起平台（8787）"
+  echo "  stop    停掉上游和平台"
+  echo "  restart stop 再 start"
+  echo "  status  报上游和平台的运行状态和健康检查结果"
+  exit 1
+}
+
+case "${1:-}" in
+  start)   do_start ;;
+  stop)    do_stop ;;
+  restart) do_stop; sleep 1; do_start ;;
+  status)  do_status ;;
+  *)       usage ;;
+esac

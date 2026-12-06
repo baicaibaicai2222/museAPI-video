@@ -183,14 +183,14 @@ export default function Bind() {
                 <Puzzle size={13} className="text-brand-400" /> 没装扩展？
               </p>
               <ol className="mt-2 space-y-1 pl-4 text-[11.5px] leading-relaxed text-mist-400" style={{ listStyle: 'decimal' }}>
-                <li>下载扩展包并解压</li>
+                <li>从仓库 <code className="rounded bg-ink-700 px-1">extension/</code> 目录加载已解压的扩展程序（扩展包不再提供 zip 下载）</li>
                 <li>Chrome 打开 <code className="rounded bg-ink-700 px-1">chrome://extensions</code>，打开右上角「开发者模式」</li>
-                <li>点「加载已解压的扩展程序」，选解压出来的文件夹</li>
+                <li>点「加载已解压的扩展程序」，选仓库里的 <code className="rounded bg-ink-700 px-1">extension/</code> 文件夹</li>
                 <li>回到本页刷新，扩展会自动完成绑定</li>
               </ol>
-              <a href="/download/museapi-video-extension.zip" download>
-                <Button size="sm" variant="soft" className="mt-3 w-full">下载扩展包</Button>
-              </a>
+              <p className="mt-3 text-[11.5px] leading-relaxed text-mist-400">
+                扩展包不再提供 zip 下载，请从仓库 extension/ 目录加载已解压的扩展程序。
+              </p>
             </div>
           )}
         </div>

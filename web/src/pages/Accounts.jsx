@@ -517,15 +517,10 @@ function BindDrawer({ open, onClose, onDone }) {
           <div className="mt-3 flex items-start gap-3 rounded-xl border border-white/[0.06] bg-[#0d111c] p-3">
             <Download size={18} className="mt-0.5 shrink-0 text-mist-300" />
             <div className="text-[11.5px] leading-relaxed text-mist-400">
-              <p className="text-[12.5px] font-medium text-mist-100">下载 Muse 浏览器扩展</p>
-              解压后在 <code className="rounded bg-white/5 px-1">chrome://extensions</code> 打开「开发者模式」→「加载已解压的扩展程序」。支持 Chrome / Edge。
+              <p className="text-[12.5px] font-medium text-mist-100">安装 Muse 浏览器扩展</p>
+              从仓库 <code className="rounded bg-white/5 px-1">extension/</code> 目录加载已解压的扩展程序：在 <code className="rounded bg-white/5 px-1">chrome://extensions</code> 打开「开发者模式」→「加载已解压的扩展程序」，选仓库里的 extension/ 文件夹。支持 Chrome / Edge。扩展包不再提供 zip 下载。
             </div>
           </div>
-          <a href="/download/museapi-video-extension.zip" download className="mt-3 block">
-            <Button variant="outline" className="w-full border-brand-400/40 text-brand-300 hover:border-brand-400/70">
-              立即下载 <ExternalLink size={13} />
-            </Button>
-          </a>
         </div>
 
         <p className="flex items-start gap-2 text-[11.5px] leading-relaxed text-mist-400">
