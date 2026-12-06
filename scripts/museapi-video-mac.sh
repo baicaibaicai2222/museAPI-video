@@ -203,6 +203,23 @@ wait_health() {
   die "$name 60 秒内健康检查没通过，请看日志：$UPSTREAM_LOG 或 $SERVER_LOG"
 }
 
+# 端口是否已有健康服务在跑（比如之前手动启动的进程，pid 文件里没有它）
+# 是就直接复用，不再重复启动，避免 EADDRINUSE
+port_healthy() {
+  curl -fsS --max-time 2 "$1" >/dev/null 2>&1
+}
+
+# 杀掉占用指定端口的进程（macOS 用 lsof），只在确认要重新启动时调用
+kill_port() {
+  local port="$1" name="$2" pid
+  if command -v lsof >/dev/null 2>&1; then
+    for pid in $(lsof -ti ":$port" 2>/dev/null || true); do
+      kill "$pid" 2>/dev/null || true
+      info "已停掉占用 $port 的旧 $name 进程（pid $pid）"
+    done
+  fi
+}
+
 do_start() {
   check_deps
   ensure_env
@@ -211,7 +228,11 @@ do_start() {
   # ---- 先起上游 ----
   if pid_alive "$UPSTREAM_PID"; then
     info "上游已在运行（pid $(cat "$UPSTREAM_PID")），跳过启动"
+  elif port_healthy "$UPSTREAM_URL"; then
+    info "上游已在运行（端口 18610 已有服务在跑，可能是之前手动启动的），直接复用，跳过启动"
   else
+    # 端口被占但服务不健康：先清掉占端口的旧进程，再启动
+    kill_port 18610 "上游"
     info "正在启动上游（127.0.0.1:18610）…"
     (cd "$ROOT/upstream/muse2api" && nohup ./.venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 18610 > "$UPSTREAM_LOG" 2>&1 & echo $! > "$UPSTREAM_PID")
     sleep 2
@@ -222,7 +243,10 @@ do_start() {
   # ---- 再起平台 ----
   if pid_alive "$SERVER_PID"; then
     info "平台已在运行（pid $(cat "$SERVER_PID")），跳过启动"
+  elif port_healthy "$SERVER_URL"; then
+    info "平台已在运行（端口 8787 已有服务在跑，可能是之前手动启动的），直接复用，跳过启动"
   else
+    kill_port 8787 "平台"
     info "正在启动平台（127.0.0.1:8787）…"
     (cd "$ROOT/server" && nohup node src/index.js > "$SERVER_LOG" 2>&1 & echo $! > "$SERVER_PID")
     sleep 2
@@ -267,6 +291,9 @@ do_stop() {
       info "已停止平台兜底进程（pid $p）"
     fi
   done
+  # 再按端口清一次：之前手动启动的进程 pid 文件里没有，上面可能漏掉
+  kill_port 18610 "上游"
+  kill_port 8787 "平台"
   info "已停止"
 }
 
