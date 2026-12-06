@@ -2,7 +2,12 @@
 # museAPI-video Mac 启动/停止/重启/状态脚本（重写版）
 #
 # 用法（在仓库根目录或任意目录，脚本会自己推导仓库根目录）：
-#   ./scripts/museapi-video-mac.sh start | stop | restart | status
+#   ./scripts/museapi-video-mac.sh start | stop | restart | status | backup | migrate | update
+#
+# 以后升级就只跑这一条命令，不用再手动 git pull / npm install / 构建 / 迁移：
+#   ./scripts/museapi-video-mac.sh update
+# 它会按顺序做完：停服务 → 拉代码（本地改动先丢掉再拉）→ 迁移数据 →
+# 自动装依赖/构建前端 → 重新启动并等健康检查通过。任何一步失败就报错退出。
 #
 # 首次使用前只需要一件事：
 #   chmod +x scripts/museapi-video-mac.sh
@@ -503,6 +508,53 @@ do_stop() {
   info '已停止'
 }
 
+# ---- 一键升级：一台命令做完停服务、拉代码、迁移数据、装依赖、重启 ----
+# 顺序：1 stop → 2 git pull → 3 迁移数据 → 4 装依赖/构建 → 5 start。
+# 任何一步失败就报错退出，并说清楚是哪一步、该看哪个日志，绝不静默跳过。
+# 注意：git pull 会替换脚本文件本身，所以拉完代码后用 exec 重新执行新版
+# 脚本继续后半段（_update_after_pull），避免旧脚本边跑边被覆盖。
+do_update() {
+  local msg=""
+  local commit=""
+  printf '%s\n' '========== 一键升级开始 =========='
+  printf '%s\n' '第 1 步：停掉上游和平台'
+  do_stop
+  printf '%s\n' '第 2 步：拉取最新代码'
+  if [ ! -d "${ROOT}/.git" ]; then
+    msg=$(printf '这不是 git 仓库（没有 %s/.git），无法拉代码；请重新 git clone 一份再跑 update' "${ROOT}")
+    die "${msg}"
+  fi
+  command -v git >/dev/null 2>&1 || die '找不到 git，请先装 git 再跑 update'
+  # 本地改动会挡住 git pull：远程 fork 是权威的，先丢掉本地改动再拉
+  if [ -n "$(git -C "${ROOT}" status --porcelain 2>/dev/null)" ]; then
+    info '本地有改动会挡住拉代码，先丢掉本地改动（远程 fork 是权威版本）'
+    git -C "${ROOT}" checkout -- . || die '丢掉本地改动失败，请手动跑 git checkout -- . 再重试 update'
+  fi
+  git -C "${ROOT}" pull --ff-only || die '第 2 步 git pull 失败：请检查网络，或手动跑 git pull 看具体报错'
+  commit="$(git -C "${ROOT}" rev-parse --short HEAD 2>/dev/null || true)"
+  msg=$(printf '已拉到最新代码，当前 commit 是 %s' "${commit}")
+  info "${msg}"
+  printf '%s\n' '第 3-5 步：用新版脚本继续（迁移数据、装依赖、重启）'
+  exec "${0}" _update_after_pull
+}
+
+# update 被 exec 续跑的后半段：新版脚本从这里继续，顺序是
+# ensure_env → migrate_data → check_prereqs → 启动上游 → 启动平台。
+# do_start() 本身就是这个顺序，这里直接复用它，不另写一份。
+do_update_after_pull() {
+  printf '%s\n' '第 3 步：迁移数据（把仓库内旧数据搬到 ~/.museapi-video/）'
+  check_deps
+  ensure_env
+  migrate_data
+  printf '%s\n' '第 4 步：装依赖 / 构建前端（缺什么装什么）'
+  check_prereqs
+  printf '%s\n' '第 5 步：启动上游和平台'
+  # do_start 会再跑一次 check_deps / ensure_env / migrate_data / check_prereqs，
+  # 它们都是幂等的（已存在就跳过），这里直接复用整段启动逻辑，不拆开写两份。
+  do_start
+  printf '%s\n' '========== 一键升级完成 =========='
+}
+
 do_status() {
   local pid=""
   printf '%s\n' '上游：'
@@ -532,13 +584,14 @@ do_status() {
 }
 
 usage() {
-  printf '用法：%s start | stop | restart | status | backup | migrate\n' "${0}"
+  printf '用法：%s start | stop | restart | status | backup | migrate | update\n' "${0}"
   printf '%s\n' '  start   先起上游（18610），再起平台（8787）'
   printf '%s\n' '  stop    停掉上游和平台'
   printf '%s\n' '  restart stop 再 start'
   printf '%s\n' '  status  报上游和平台的运行状态和健康检查结果'
   printf '%s\n' '  backup  把数据打成带日期的 tar.gz，放到 ~/.museapi-video/backups/'
   printf '%s\n' '  migrate 只做数据迁移，不启动服务（把仓库内旧数据搬到 ~/.museapi-video/）'
+  printf '%s\n' '  update  一键升级：停服务 → 拉代码 → 迁移数据 → 装依赖/构建 → 重启'
   exit 1
 }
 
@@ -549,5 +602,7 @@ case "${1:-}" in
   status)  do_status ;;
   backup)  do_backup ;;
   migrate) migrate_data ;;
+  update)  do_update ;;
+  _update_after_pull) do_update_after_pull ;;
   *)       usage ;;
 esac
