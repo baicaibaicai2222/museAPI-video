@@ -285,10 +285,13 @@ export default function Canvas() {
 
   /* ---------------- 生成：先出图，再图生视频 ---------------- */
   // 生图：提示词 -> 图片节点（可作为后续图生视频的参考图）
+  // 选了一个图片节点再点生图 = 图生图，只用选中的那张图当参考；没选 = 用画布上所有图片当参考
   const generateImage = async () => {
     if (prompt.trim().length < 2) return toast('请先输入文本内容', 'error');
     const bound = selected.length === 1 ? doc.nodes.find((n) => n.id === selected[0]) : null;
-    const refImages = doc.nodes.filter((n) => n.type === 'image' && n.mediaUrl).map((n) => n.mediaUrl);
+    const refImages = bound && bound.type === 'image' && bound.mediaUrl
+      ? [bound.mediaUrl]
+      : doc.nodes.filter((n) => n.type === 'image' && n.mediaUrl).map((n) => n.mediaUrl);
     setBusy(true);
     try {
       const { job } = await api.createImage({
@@ -330,8 +333,11 @@ export default function Canvas() {
     if ((user?.credits ?? 0) < 10 + 2 * duration) return toast('积分不足', 'error');
 
     const bound = selected.length === 1 ? doc.nodes.find((n) => n.id === selected[0]) : null;
-    // 画布上已上传的图片节点全部作为参考图传给后端（后端会转成 data URL 发给上游）
-    const refImages = doc.nodes.filter((n) => n.type === 'image' && n.mediaUrl).map((n) => n.mediaUrl);
+    // 生视频的参考图：优先用 Shift 多选中的图片节点；只选了一个就用那一张；没选就用画布上所有图片
+    const selectedImages = doc.nodes.filter((n) => selected.includes(n.id) && n.type === 'image' && n.mediaUrl).map((n) => n.mediaUrl);
+    const refImages = selectedImages.length
+      ? selectedImages
+      : doc.nodes.filter((n) => n.type === 'image' && n.mediaUrl).map((n) => n.mediaUrl);
     setBusy(true);
     try {
       const { job } = await api.createVideo({
@@ -355,7 +361,9 @@ export default function Canvas() {
       setDoc((d) => ({
         ...d,
         nodes: [...d.nodes, node],
-        links: bound ? [...(d.links || []), { from: bound.id, to: node.id }] : d.links || [],
+        links: selected.length
+          ? [...(d.links || []), ...selected.map((id) => ({ from: id, to: node.id }))]
+          : d.links || [],
       }));
       setSelected([node.id]);
       setPrompt('');
@@ -524,6 +532,9 @@ export default function Canvas() {
             <span className="flex items-center gap-1.5 rounded-full border border-white/[0.06] bg-[#121726]/90 px-3 py-1 text-[11px] text-mist-300 backdrop-blur">
               <span className={clsx('h-1.5 w-1.5 rounded-full', boundNode ? 'bg-brand-400' : 'bg-mist-400')} />
               {boundNode ? `已绑定：${boundNode.label}（生成结果会连到它右侧）` : '未绑定节点 · 结果放在画布中央'}
+            </span>
+            <span className="rounded-full border border-white/[0.06] bg-[#121726]/90 px-3 py-1 text-[11px] text-mist-400 backdrop-blur">
+              多图连用：Shift 点选多张图片节点，再切到生视频
             </span>
             {boundNode && (
               <button onClick={() => setSelected([])} className="flex items-center gap-0.5 text-[11px] text-mist-400 hover:text-mist-200">
