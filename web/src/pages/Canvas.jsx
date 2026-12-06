@@ -50,6 +50,7 @@ export default function Canvas() {
   const [saved, setSaved] = useState(true);
   const [duration, setDuration] = useState(5);
   const [size, setSize] = useState('16:9');
+  const [genMode, setGenMode] = useState('image'); // image | video：先出图，再图生视频
   const [tool, setTool] = useState('select'); // select | hand
   const [vpSize, setVpSize] = useState({ w: 800, h: 500 });
 
@@ -282,8 +283,49 @@ export default function Canvas() {
     });
   };
 
-  /* ---------------- 生成 ---------------- */
+  /* ---------------- 生成：先出图，再图生视频 ---------------- */
+  // 生图：提示词 -> 图片节点（可作为后续图生视频的参考图）
+  const generateImage = async () => {
+    if (prompt.trim().length < 2) return toast('请先输入文本内容', 'error');
+    const bound = selected.length === 1 ? doc.nodes.find((n) => n.id === selected[0]) : null;
+    const refImages = doc.nodes.filter((n) => n.type === 'image' && n.mediaUrl).map((n) => n.mediaUrl);
+    setBusy(true);
+    try {
+      const { job } = await api.createImage({
+        prompt: prompt.trim(),
+        size,
+        images: refImages,
+      });
+      const node = {
+        id: newId(),
+        type: 'image',
+        x: bound ? bound.x + NODE_W + 60 : 520,
+        y: bound ? bound.y : 300,
+        text: prompt.trim(),
+        label: '图片',
+        jobId: job.id,
+        status: 'running',
+        mediaUrl: null,
+      };
+      setDoc((d) => ({
+        ...d,
+        nodes: [...d.nodes, node],
+        links: bound ? [...(d.links || []), { from: bound.id, to: node.id }] : d.links || [],
+      }));
+      setSelected([node.id]);
+      setPrompt('');
+      toast('图片节点已提交生成', 'ok');
+      refresh();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // 生视频：提示词 + 画布上的图片节点（作参考图）-> 视频节点
   const generate = async () => {
+    if (genMode === 'image') return generateImage();
     if (prompt.trim().length < 2) return toast('请先输入文本内容', 'error');
     if ((user?.credits ?? 0) < 10 + 2 * duration) return toast('积分不足', 'error');
 
@@ -380,7 +422,7 @@ export default function Canvas() {
             无限画布
             <span className="h-2 w-2 rounded-full bg-brand-400 shadow-[0_0_8px_rgba(79,227,193,.8)]" />
           </h1>
-          <p className="mt-1 text-[12.5px] text-mist-400">在无限画布中自由组织创意与生成视频</p>
+          <p className="mt-1 text-[12.5px] text-mist-400">先用提示词出图，再把图连起来生成视频</p>
         </div>
         <span className="flex items-center gap-1.5 text-[11.5px] text-mist-400">
           <span className={clsx('h-1.5 w-1.5 rounded-full', saved ? 'bg-brand-400' : 'bg-mist-400')} />
@@ -490,6 +532,20 @@ export default function Canvas() {
             )}
           </div>
           <div className="flex items-center gap-2 rounded-2xl border border-brand-400/30 bg-[#121726]/95 p-2 shadow-[0_0_0_1px_rgba(79,227,193,.08),0_20px_50px_-20px_rgba(0,0,0,.9),0_0_40px_-18px_rgba(79,227,193,.5)] backdrop-blur-xl">
+            <div className="flex h-11 shrink-0 items-center gap-0.5 rounded-xl border border-white/[0.06] bg-[#0d111c] p-1" title="先出图，再图生视频">
+              <button
+                onClick={() => setGenMode('image')}
+                className={clsx('flex h-9 items-center gap-1.5 rounded-lg px-3 text-[12.5px] transition', genMode === 'image' ? 'bg-brand-400/20 text-brand-300' : 'text-mist-300 hover:text-white')}
+              >
+                <ImageIcon size={14} /> 生图
+              </button>
+              <button
+                onClick={() => setGenMode('video')}
+                className={clsx('flex h-9 items-center gap-1.5 rounded-lg px-3 text-[12.5px] transition', genMode === 'video' ? 'bg-brand-400/20 text-brand-300' : 'text-mist-300 hover:text-white')}
+              >
+                <Video size={14} /> 生视频
+              </button>
+            </div>
             <button
               onClick={onPickImage}
               disabled={uploading}
@@ -502,9 +558,10 @@ export default function Canvas() {
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); generate(); } }}
-              placeholder="描述你想要生成的视频内容…"
+              placeholder={genMode === 'image' ? '描述你想要生成的图片…' : '描述你想要生成的视频内容…'}
               className="h-11 min-w-0 flex-1 rounded-xl border border-white/[0.06] bg-[#0d111c] px-3.5 text-[13px] text-mist-100 outline-none placeholder:text-mist-400/70 focus:border-brand-400/50"
             />
+            {genMode === 'video' && (
             <select
               value={duration}
               onChange={(e) => setDuration(Number(e.target.value))}
@@ -513,6 +570,7 @@ export default function Canvas() {
             >
               {[5, 8, 10].map((d) => <option key={d} value={d}>{d}s</option>)}
             </select>
+            )}
             <select
               value={size}
               onChange={(e) => setSize(e.target.value)}
@@ -527,7 +585,7 @@ export default function Canvas() {
               className="mint-btn flex h-11 shrink-0 items-center gap-2 rounded-xl px-5 text-[14px] font-semibold"
             >
               {busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-              生成
+              {genMode === 'image' ? '生成图片' : '生成视频'}
             </button>
           </div>
         </div>
