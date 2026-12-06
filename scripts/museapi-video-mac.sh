@@ -4,11 +4,11 @@
 # 用法（在仓库根目录或任意目录，脚本会自己推导仓库根目录）：
 #   ./scripts/museapi-video-mac.sh start | stop | restart | status
 #
-# 首次使用前请先手动做三件事（脚本不会自动联网装东西）：
+# 首次使用前只需要一件事：
 #   chmod +x scripts/museapi-video-mac.sh
-#   python3.11 -m venv upstream/muse2api/.venv
-#   upstream/muse2api/.venv/bin/pip install -r upstream/muse2api/requirements.txt
-#   cd web && npm install && npm run build && cd ..
+# 依赖缺了 start 时自动装（server npm install、web npm install + build、
+# 上游建 venv + pip install），重新 git clone 后也不用手动重装。
+# 唯一需要你自己装的是 Python 3.11、Node.js 20+、Chrome 这三个系统级的东西。
 #
 # .env 单独存放，见仓库根目录 ENV_SETUP.md：
 #   真实密钥只存在本机 ~/.museapi-video/，优先用合并版 ~/.museapi-video/.env
@@ -198,16 +198,26 @@ EOF
   fi
 }
 
-# ---- 3. 检查 venv 和前端构建产物 ----
+# ---- 3. 准备依赖：缺什么就自动装什么，不用用户手动跑 ----
+# 重新 git clone 后 node_modules / .venv / web/dist 都不在（它们不进 git），
+# 所以 start 时自动补装：server 装 npm、web 装 npm 并构建、上游建 venv 并装 pip 依赖。
+# 只有装失败了才报错退出。
 check_prereqs() {
   local msg=""
+  if [ ! -d "${ROOT}/server/node_modules" ]; then
+    msg=$(printf 'server 依赖缺失，正在自动安装：%s' "${ROOT}/server")
+    info "${msg}"
+    (cd "${ROOT}/server" && npm install) || die "server npm install 失败，请手动在 server 目录跑 npm install 再重试"
+  fi
   if [ ! -x "${ROOT}/upstream/muse2api/.venv/bin/python" ]; then
-    msg=$(printf '找不到上游虚拟环境：请先手动跑\n  python3.11 -m venv upstream/muse2api/.venv\n  upstream/muse2api/.venv/bin/pip install -r upstream/muse2api/requirements.txt')
-    die "${msg}"
+    msg=$(printf '上游虚拟环境缺失，正在自动创建并安装依赖')
+    info "${msg}"
+    (cd "${ROOT}/upstream/muse2api" && "${PYTHON}" -m venv .venv && ./.venv/bin/pip install -r requirements.txt) || die "上游 venv 创建或 pip install 失败，请手动跑 python3.11 -m venv upstream/muse2api/.venv 再重试"
   fi
   if [ ! -f "${ROOT}/web/dist/index.html" ]; then
-    msg=$(printf '找不到前端构建产物 web/dist/index.html：请先手动跑\n  cd web && npm install && npm run build')
-    die "${msg}"
+    msg=$(printf '前端构建产物缺失，正在自动安装并构建：%s' "${ROOT}/web")
+    info "${msg}"
+    (cd "${ROOT}/web" && npm install && npm run build) || die "web npm install 或 npm run build 失败，请手动在 web 目录跑 npm install && npm run build 再重试"
   fi
 }
 
