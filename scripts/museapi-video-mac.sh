@@ -11,10 +11,12 @@
 #   cd web && npm install && npm run build && cd ..
 #
 # .env 单独存放，见仓库根目录 ENV_SETUP.md：
-#   真实密钥只存在本机 ~/.museapi-video/server.env 和 ~/.museapi-video/upstream.env，
-#   启动时脚本把它们复制到 server/.env 和 upstream/muse2api/.env。
-#   如果那两个文件不存在，脚本会自动随机生成 ADMIN_PASSWORD、JWT_SECRET、MUSE_KEY
-#   并写进去，生成后只显示一次，请自己记好。
+#   真实密钥只存在本机 ~/.museapi-video/，优先用合并版 ~/.museapi-video/.env
+#   （平台 + 上游写在一个文件里，MUSE_KEY 只写一次），
+#   也可以用分开的 server.env / upstream.env。
+#   启动时脚本把它们拆分/复制到 server/.env 和 upstream/muse2api/.env。
+#   如果这些文件都不存在，脚本会自动随机生成 ADMIN_PASSWORD、JWT_SECRET、MUSE_KEY
+#   并写进合并版 ~/.museapi-video/.env，生成后只显示一次，请自己记好。
 #   扩展包不再随仓库发：server/public/museapi-video-extension.zip 已删除，
 #   需要扩展时从仓库 extension/ 目录现场加载已解压的扩展程序，
 #   或用 scripts/build-extension.ps1 现场打包。
@@ -28,6 +30,7 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 HOME_DIR="$HOME/.museapi-video"
+COMBINED_ENV_HOME="$HOME_DIR/.env"
 SERVER_ENV_HOME="$HOME_DIR/server.env"
 UPSTREAM_ENV_HOME="$HOME_DIR/upstream.env"
 SERVER_ENV="$ROOT/server/.env"
@@ -71,10 +74,29 @@ check_deps() {
 }
 
 # ---- 2. 处理 .env：不存在就生成，存在就直接复制 ----
+# 优先用合并版 ~/.museapi-video/.env（一个文件，平台 + 上游都在里面）：
+# 启动时按前缀拆成 server.env（不含 MUSE2API_ 开头的行）和
+# upstream.env（只含 MUSE2API_ 开头的行）；如果合并版不存在，
+# 再回退到分开的 server.env / upstream.env。
 ensure_env() {
   mkdir -p "$HOME_DIR"
   local generated=0
   local admin_pw jwt_secret muse_key
+
+  if [ -f "$COMBINED_ENV_HOME" ]; then
+    info "用合并版 $COMBINED_ENV_HOME，正在拆分成 server.env / upstream.env…"
+    grep -v -E "^MUSE2API_" "$COMBINED_ENV_HOME" | grep -v -E "^$" > "$SERVER_ENV_HOME"
+    grep -E "^MUSE2API_" "$COMBINED_ENV_HOME" > "$UPSTREAM_ENV_HOME"
+    # 上游的 MUSE2API_KEY 必须跟平台的 MUSE_KEY 一致：以 MUSE_KEY 为准
+    local combined_key
+    combined_key="$(env_value "$COMBINED_ENV_HOME" MUSE_KEY)"
+    if [ -n "$combined_key" ]; then
+      grep -v -E "^MUSE2API_KEY=" "$UPSTREAM_ENV_HOME" > "$UPSTREAM_ENV_HOME.tmp"
+      echo "MUSE2API_KEY=$combined_key" >> "$UPSTREAM_ENV_HOME.tmp"
+      mv "$UPSTREAM_ENV_HOME.tmp" "$UPSTREAM_ENV_HOME"
+    fi
+    chmod 600 "$SERVER_ENV_HOME" "$UPSTREAM_ENV_HOME"
+  fi
 
   if [ ! -f "$SERVER_ENV_HOME" ] || [ ! -f "$UPSTREAM_ENV_HOME" ]; then
     info "正在生成随机密钥（只显示这一次，请自己记好）…"
