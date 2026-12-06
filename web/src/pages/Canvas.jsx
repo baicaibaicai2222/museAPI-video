@@ -253,17 +253,23 @@ export default function Canvas() {
           ...d.nodes,
           // 新节点按现有节点数错开落点：以前每次上传都落在同一个中心点，
           // 两张图/视频叠在一起，上面的盖住下面的，下面的点不到也选不中，
-          // 看起来就是“每次只能高亮一个”。
-          ...uploaded.map((f, i) => ({
-            id: newId(),
-            type: kind,
-            x: Math.round(center.x - NODE_W / 2 + ((d.nodes.length + i) % 6) * 48),
-            y: Math.round(center.y - NODE_H / 2 + Math.floor((d.nodes.length + i) / 6) * 48),
-            text: f.name || (kind === 'image' ? '参考图' : '视频'),
-            label: kind === 'image' ? '图片' : '视频',
-            mediaUrl: f.url,
-            status: 'done',
-          })),
+          // 看起来就是“每次只能高亮一个”。错开必须大于一个节点宽（260px），
+          // 只挪几十像素还是叠着，照样点不到下面的。
+          ...uploaded.map((f, i) => {
+            const slot = d.nodes.length + i;
+            const col = slot % 3;
+            const row = Math.floor(slot / 3);
+            return {
+              id: newId(),
+              type: kind,
+              x: Math.round(center.x - NODE_W / 2 + (col - 1) * (NODE_W + 24)),
+              y: Math.round(center.y - NODE_H / 2 + row * 234),
+              text: f.name || (kind === 'image' ? '参考图' : '视频'),
+              label: kind === 'image' ? '图片' : '视频',
+              mediaUrl: f.url,
+              status: 'done',
+            };
+          }),
         ],
       }));
       toast(`已添加 ${uploaded.length} 个${kind === 'image' ? '图片' : '视频'}节点`, 'ok');
