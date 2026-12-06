@@ -535,6 +535,13 @@ do_update() {
       git -C "${ROOT}" checkout -- . || die '丢掉本地改动失败，请手动跑 git reset --hard origin/main 再重试 update'
     fi
   fi
+  # 本地有未推送的提交时 pull --ff-only 会失败（历史已分叉）：远程 fork 是权威的，
+  # 先同步到远程版本再拉。未推送的本地提交会被丢掉——它的内容若已推上去了就不会丢。
+  git -C "${ROOT}" fetch origin 2>/dev/null || true
+  if ! git -C "${ROOT}" merge-base --is-ancestor HEAD origin/main 2>/dev/null; then
+    info '本地分支和远程已分叉，先同步到远程版本（远程 fork 是权威版本）'
+    git -C "${ROOT}" reset --hard origin/main || die '同步到远程版本失败，请手动跑 git reset --hard origin/main 再重试 update'
+  fi
   git -C "${ROOT}" pull --ff-only || die '第 2 步 git pull 失败：请检查网络，或手动跑 git pull 看具体报错'
   commit="$(git -C "${ROOT}" rev-parse --short HEAD 2>/dev/null || true)"
   msg=$(printf '已拉到最新代码，当前 commit 是 %s' "${commit}")
@@ -558,7 +565,10 @@ do_update_after_pull() {
   check_deps
   ensure_env
   migrate_data
-  printf '%s\n' '第 4 步：装依赖 / 构建前端（缺什么装什么）'
+  printf '%s\n' '第 4 步：重新构建前端（代码已更新，旧构建产物不能再用）'
+  # 注意：不能只在 dist 缺失时才构建——拉了新代码后旧 dist 还在，
+  # 不重建的话页面一直跑的是旧前端（比如画布里看不到新加的上传视频按钮）。
+  (cd "${ROOT}/web" && npm install && npm run build) || die '第 4 步 web 构建失败，请手动在 web 目录跑 npm install && npm run build 再重试'
   check_prereqs
   printf '%s\n' '第 5 步：启动上游和平台'
   # do_start 会再跑一次 check_deps / ensure_env / migrate_data / check_prereqs，
