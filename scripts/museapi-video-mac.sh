@@ -1,5 +1,5 @@
 #!/bin/bash
-# museAPI-video Mac 启动/停止/重启/状态脚本
+# museAPI-video Mac 启动/停止/重启/状态脚本（重写版）
 #
 # 用法（在仓库根目录或任意目录，脚本会自己推导仓库根目录）：
 #   ./scripts/museapi-video-mac.sh start | stop | restart | status
@@ -23,33 +23,46 @@
 #
 # 本脚本不写任何真实密钥，不访问任何外部地址，
 # 只用 curl 检查本机 127.0.0.1 的健康接口。
+#
+# 防 unbound variable 说明（macOS 自带 bash 3.2）：
+#   本脚本只用 set -e，不用 nounset 选项；所有命名变量一律写成 ${VAR} 形式；
+#   所有中文提示一律用 printf 的 %s 占位符传参，变量绝不直接嵌在中文字符串里。
+#   这样变量名后面永远不会跟着中文字符，也就不会再出现
+#   “line N: XXX: unbound variable” 这类错误。
 
-set -u
+set -e
 
 # ---- 路径推导：不写死 /Users/xxx，用脚本位置推仓库根目录 ----
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-HOME_DIR="$HOME/.museapi-video"
-COMBINED_ENV_HOME="$HOME_DIR/.env"
-SERVER_ENV_HOME="$HOME_DIR/server.env"
-UPSTREAM_ENV_HOME="$HOME_DIR/upstream.env"
-SERVER_ENV="$ROOT/server/.env"
-UPSTREAM_ENV="$ROOT/upstream/muse2api/.env"
-UPSTREAM_LOG="$HOME_DIR/upstream.log"
-SERVER_LOG="$HOME_DIR/server.log"
-UPSTREAM_PID="$HOME_DIR/upstream.pid"
-SERVER_PID="$HOME_DIR/server.pid"
+SCRIPT_DIR="$(cd "$(dirname "${0}")" && pwd)"
+ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+HOME_DIR="${HOME}/.museapi-video"
+COMBINED_ENV_HOME="${HOME_DIR}/.env"
+SERVER_ENV_HOME="${HOME_DIR}/server.env"
+UPSTREAM_ENV_HOME="${HOME_DIR}/upstream.env"
+SERVER_ENV="${ROOT}/server/.env"
+UPSTREAM_ENV="${ROOT}/upstream/muse2api/.env"
+UPSTREAM_LOG="${HOME_DIR}/upstream.log"
+SERVER_LOG="${HOME_DIR}/server.log"
+UPSTREAM_PID="${HOME_DIR}/upstream.pid"
+SERVER_PID="${HOME_DIR}/server.pid"
 
 UPSTREAM_URL="http://127.0.0.1:18610/healthz"
 SERVER_URL="http://127.0.0.1:8787/api/health"
 
-die() { echo "[错误] $*" >&2; exit 1; }
-info() { echo "[信息] $*"; }
+die() {
+  printf '[错误] %s\n' "${*}" >&2
+  exit 1
+}
+
+info() {
+  printf '[信息] %s\n' "${*}"
+}
 
 # 从 env 文件里取某个键的值（不输出整文件，避免泄露密钥）
 env_value() {
-  local file="$1" key="$2"
-  grep -E "^${key}=" "$file" 2>/dev/null | head -n 1 | cut -d= -f2- | tr -d '\r'
+  local file="${1}"
+  local key="${2}"
+  grep -E "^${key}=" "${file}" 2>/dev/null | head -n 1 | cut -d= -f2- | tr -d '\r'
 }
 
 # ---- 1. 检查前置依赖 ----
@@ -58,18 +71,18 @@ check_deps() {
     PYTHON=python3.11
   elif command -v python3 >/dev/null 2>&1; then
     PYTHON=python3
-    info "未找到 python3.11，改用 python3（建议装 Python 3.11）"
+    info '未找到 python3.11，改用 python3（建议装 Python 3.11）'
   else
-    die "找不到 python3，请先装 Python 3.11（https://www.python.org/downloads/）"
+    die '找不到 python3，请先装 Python 3.11（https://www.python.org/downloads/）'
   fi
-  command -v node >/dev/null 2>&1 || die "找不到 node，请先装 Node.js 20+（https://nodejs.org/）"
-  command -v npm >/dev/null 2>&1 || die "找不到 npm，请先装 Node.js 20+（https://nodejs.org/）"
+  command -v node >/dev/null 2>&1 || die '找不到 node，请先装 Node.js 20+（https://nodejs.org/）'
+  command -v npm >/dev/null 2>&1 || die '找不到 npm，请先装 Node.js 20+（https://nodejs.org/）'
   if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] \
     || command -v google-chrome >/dev/null 2>&1 \
     || command -v chromium >/dev/null 2>&1; then
-    : # Chrome 已就位
+    :
   else
-    die "找不到 Chrome，请先装 Google Chrome（上游要用它驱动 muse.ai 网页端）"
+    die '找不到 Chrome，请先装 Google Chrome（上游要用它驱动 muse.ai 网页端）'
   fi
 }
 
@@ -79,55 +92,60 @@ check_deps() {
 # upstream.env（只含 MUSE2API_ 开头的行）；如果合并版不存在，
 # 再回退到分开的 server.env / upstream.env。
 ensure_env() {
-  mkdir -p "$HOME_DIR"
+  mkdir -p "${HOME_DIR}"
   local generated=0
-  local admin_pw jwt_secret muse_key
+  local admin_pw=""
+  local jwt_secret=""
+  local muse_key=""
+  local msg=""
 
-  if [ -f "$COMBINED_ENV_HOME" ]; then
-    info "用合并版 ${COMBINED_ENV_HOME}，正在拆分成 server.env / upstream.env…"
-    grep -v -E "^MUSE2API_" "$COMBINED_ENV_HOME" | grep -v -E "^$" > "$SERVER_ENV_HOME"
-    grep -E "^MUSE2API_" "$COMBINED_ENV_HOME" > "$UPSTREAM_ENV_HOME"
+  if [ -f "${COMBINED_ENV_HOME}" ]; then
+    msg=$(printf '用合并版 %s，正在拆分成 server.env / upstream.env' "${COMBINED_ENV_HOME}")
+    info "${msg}"
+    grep -v -E "^MUSE2API_" "${COMBINED_ENV_HOME}" | grep -v -E "^$" > "${SERVER_ENV_HOME}"
+    grep -E "^MUSE2API_" "${COMBINED_ENV_HOME}" > "${UPSTREAM_ENV_HOME}"
     # 上游的 MUSE2API_KEY 必须跟平台的 MUSE_KEY 一致：以 MUSE_KEY 为准
-    local combined_key
-    combined_key="$(env_value "$COMBINED_ENV_HOME" MUSE_KEY)"
-    if [ -n "$combined_key" ]; then
-      grep -v -E "^MUSE2API_KEY=" "$UPSTREAM_ENV_HOME" > "$UPSTREAM_ENV_HOME.tmp"
-      echo "MUSE2API_KEY=$combined_key" >> "$UPSTREAM_ENV_HOME.tmp"
-      mv "$UPSTREAM_ENV_HOME.tmp" "$UPSTREAM_ENV_HOME"
+    local combined_key=""
+    combined_key="$(env_value "${COMBINED_ENV_HOME}" MUSE_KEY)"
+    if [ -n "${combined_key}" ]; then
+      grep -v -E "^MUSE2API_KEY=" "${UPSTREAM_ENV_HOME}" > "${UPSTREAM_ENV_HOME}.tmp"
+      printf '%s=%s\n' 'MUSE2API_KEY' "${combined_key}" >> "${UPSTREAM_ENV_HOME}.tmp"
+      mv "${UPSTREAM_ENV_HOME}.tmp" "${UPSTREAM_ENV_HOME}"
     fi
-    chmod 600 "$SERVER_ENV_HOME" "$UPSTREAM_ENV_HOME"
+    chmod 600 "${SERVER_ENV_HOME}" "${UPSTREAM_ENV_HOME}"
   fi
 
-  if [ ! -f "$SERVER_ENV_HOME" ] || [ ! -f "$UPSTREAM_ENV_HOME" ]; then
-    info "正在生成随机密钥（只显示这一次，请自己记好）…"
-    admin_pw="$("$PYTHON" -c "import secrets,string; print(''.join(secrets.choice(string.ascii_letters+string.digits) for _ in range(20)))")"
-    jwt_secret="$("$PYTHON" -c "import secrets; print(secrets.token_hex(32))")"
-    muse_key="m2a_$("$PYTHON" -c "import secrets; print(secrets.token_urlsafe(32))")"
+  if [ ! -f "${SERVER_ENV_HOME}" ] || [ ! -f "${UPSTREAM_ENV_HOME}" ]; then
+    info '正在生成随机密钥（只显示这一次，请自己记好）'
+    admin_pw="$("${PYTHON}" -c "import secrets,string; print(''.join(secrets.choice(string.ascii_letters+string.digits) for _ in range(20)))")"
+    jwt_secret="$("${PYTHON}" -c "import secrets; print(secrets.token_hex(32))")"
+    muse_key="m2a_$("${PYTHON}" -c "import secrets; print(secrets.token_urlsafe(32))")"
     generated=1
   fi
 
-  if [ ! -f "$SERVER_ENV_HOME" ]; then
-    cat > "$SERVER_ENV_HOME" <<EOF
+  if [ ! -f "${SERVER_ENV_HOME}" ]; then
+    cat > "${SERVER_ENV_HOME}" <<EOF
 HOST=127.0.0.1
 PORT=8787
 MUSE_BASE=http://127.0.0.1:18610
-MUSE_KEY=$muse_key
-JWT_SECRET=$jwt_secret
+MUSE_KEY=${muse_key}
+JWT_SECRET=${jwt_secret}
 JWT_DAYS=1
 ADMIN_EMAIL=admin@muse.local
-ADMIN_PASSWORD=$admin_pw
+ADMIN_PASSWORD=${admin_pw}
 ALLOW_REGISTER=0
 EOF
-    chmod 600 "$SERVER_ENV_HOME"
-    info "已生成 ${SERVER_ENV_HOME}（ADMIN_EMAIL 还是占位值，请改成你自己的邮箱）"
+    chmod 600 "${SERVER_ENV_HOME}"
+    msg=$(printf '已生成 %s，ADMIN_EMAIL 还是占位值，请改成你自己的邮箱' "${SERVER_ENV_HOME}")
+    info "${msg}"
   fi
 
-  if [ ! -f "$UPSTREAM_ENV_HOME" ]; then
+  if [ ! -f "${UPSTREAM_ENV_HOME}" ]; then
     # MUSE2API_KEY 必须和 server.env 里的 MUSE_KEY 一致
-    local key_for_upstream
-    key_for_upstream="$(env_value "$SERVER_ENV_HOME" MUSE_KEY)"
-    cat > "$UPSTREAM_ENV_HOME" <<EOF
-MUSE2API_KEY=$key_for_upstream
+    local key_for_upstream=""
+    key_for_upstream="$(env_value "${SERVER_ENV_HOME}" MUSE_KEY)"
+    cat > "${UPSTREAM_ENV_HOME}" <<EOF
+MUSE2API_KEY=${key_for_upstream}
 MUSE2API_HOST=127.0.0.1
 MUSE2API_PORT=18610
 MUSE2API_CDP_PORT=19210
@@ -139,195 +157,237 @@ MUSE2API_KEEPALIVE_DISABLED_ACCOUNTS=0
 MUSE2API_REF_IMAGE_LOCAL_FILES=0
 MUSE2API_REF_IMAGE_PRIVATE_FETCH=0
 EOF
-    chmod 600 "$UPSTREAM_ENV_HOME"
-    info "已生成 $UPSTREAM_ENV_HOME"
+    chmod 600 "${UPSTREAM_ENV_HOME}"
+    msg=$(printf '已生成 %s' "${UPSTREAM_ENV_HOME}")
+    info "${msg}"
   fi
 
   # 两边 Key 必须一致，否则平台调不动上游
-  local server_key upstream_key
-  server_key="$(env_value "$SERVER_ENV_HOME" MUSE_KEY)"
-  upstream_key="$(env_value "$UPSTREAM_ENV_HOME" MUSE2API_KEY)"
-  [ -n "$server_key" ] || die "server.env 里没有 MUSE_KEY，请检查 $SERVER_ENV_HOME"
-  [ -n "$upstream_key" ] || die "upstream.env 里没有 MUSE2API_KEY，请检查 $UPSTREAM_ENV_HOME"
-  [ "$server_key" = "$upstream_key" ] || die "MUSE_KEY 和 MUSE2API_KEY 不一致，请把两者改成同一个值（见 ENV_SETUP.md）"
+  local server_key=""
+  local upstream_key=""
+  server_key="$(env_value "${SERVER_ENV_HOME}" MUSE_KEY)"
+  upstream_key="$(env_value "${UPSTREAM_ENV_HOME}" MUSE2API_KEY)"
+  if [ -z "${server_key}" ]; then
+    msg=$(printf 'server.env 里没有 MUSE_KEY，请检查 %s' "${SERVER_ENV_HOME}")
+    die "${msg}"
+  fi
+  if [ -z "${upstream_key}" ]; then
+    msg=$(printf 'upstream.env 里没有 MUSE2API_KEY，请检查 %s' "${UPSTREAM_ENV_HOME}")
+    die "${msg}"
+  fi
+  if [ "${server_key}" != "${upstream_key}" ]; then
+    die 'MUSE_KEY 和 MUSE2API_KEY 不一致，请把两者改成同一个值（见 ENV_SETUP.md）'
+  fi
 
-  cp "$SERVER_ENV_HOME" "$SERVER_ENV"
-  cp "$UPSTREAM_ENV_HOME" "$UPSTREAM_ENV"
-  chmod 600 "$SERVER_ENV" "$UPSTREAM_ENV"
-  info "已把 ~/.museapi-video/*.env 复制到 server/.env 和 upstream/muse2api/.env"
+  cp "${SERVER_ENV_HOME}" "${SERVER_ENV}"
+  cp "${UPSTREAM_ENV_HOME}" "${UPSTREAM_ENV}"
+  chmod 600 "${SERVER_ENV}" "${UPSTREAM_ENV}"
+  info '已把 ~/.museapi-video/ 下的 .env 复制到 server/.env 和 upstream/muse2api/.env'
 
-  if [ "$generated" = "1" ]; then
-    echo "--------------------------------------------------"
-    echo "本次自动生成的密钥（只显示这一次，请自己记好）："
-    echo "  ADMIN_PASSWORD=$admin_pw"
-    echo "  JWT_SECRET=$jwt_secret"
-    echo "  MUSE_KEY=$muse_key"
-    echo "  （MUSE2API_KEY 与 MUSE_KEY 相同）"
-    echo "  ADMIN_EMAIL 现在是占位值 admin@muse.local，"
-    echo "  请改 ~/.museapi-video/server.env 里的 ADMIN_EMAIL 再重启。"
-    echo "--------------------------------------------------"
+  if [ "${generated}" = "1" ]; then
+    printf '%s\n' '--------------------------------------------------'
+    printf '%s\n' '本次自动生成的密钥（只显示这一次，请自己记好）：'
+    printf '  %s=%s\n' 'ADMIN_PASSWORD' "${admin_pw}"
+    printf '  %s=%s\n' 'JWT_SECRET' "${jwt_secret}"
+    printf '  %s=%s\n' 'MUSE_KEY' "${muse_key}"
+    printf '%s\n' '  （MUSE2API_KEY 与 MUSE_KEY 相同）'
+    printf '%s\n' '  ADMIN_EMAIL 现在是占位值 admin@muse.local，'
+    msg=$(printf '  请改 %s 里的 ADMIN_EMAIL 再重启。' "${SERVER_ENV_HOME}")
+    printf '%s\n' "${msg}"
+    printf '%s\n' '--------------------------------------------------'
   fi
 }
 
 # ---- 3. 检查 venv 和前端构建产物 ----
 check_prereqs() {
-  if [ ! -x "$ROOT/upstream/muse2api/.venv/bin/python" ]; then
-    die "找不到上游虚拟环境：请先手动跑
-  python3.11 -m venv upstream/muse2api/.venv
-  upstream/muse2api/.venv/bin/pip install -r upstream/muse2api/requirements.txt"
+  local msg=""
+  if [ ! -x "${ROOT}/upstream/muse2api/.venv/bin/python" ]; then
+    msg=$(printf '找不到上游虚拟环境：请先手动跑\n  python3.11 -m venv upstream/muse2api/.venv\n  upstream/muse2api/.venv/bin/pip install -r upstream/muse2api/requirements.txt')
+    die "${msg}"
   fi
-  if [ ! -f "$ROOT/web/dist/index.html" ]; then
-    die "找不到前端构建产物 web/dist/index.html：请先手动跑
-  cd web && npm install && npm run build"
+  if [ ! -f "${ROOT}/web/dist/index.html" ]; then
+    msg=$(printf '找不到前端构建产物 web/dist/index.html：请先手动跑\n  cd web && npm install && npm run build')
+    die "${msg}"
   fi
 }
 
 pid_alive() {
-  local pidfile="$1"
-  [ -f "$pidfile" ] || return 1
-  local pid
-  pid="$(cat "$pidfile" 2>/dev/null)"
-  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+  local pidfile="${1}"
+  local pid=""
+  [ -f "${pidfile}" ] || return 1
+  pid="$(cat "${pidfile}" 2>/dev/null)"
+  [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null
 }
 
 wait_health() {
-  local url="$1" name="$2" tries=0
-  while [ "$tries" -lt 60 ]; do
-    if curl -fsS --max-time 2 "$url" >/dev/null 2>&1; then
-      info "$name 健康检查通过：$url"
+  local url="${1}"
+  local name="${2}"
+  local tries=0
+  local msg=""
+  while [ "${tries}" -lt 60 ]; do
+    if curl -fsS --max-time 2 "${url}" >/dev/null 2>&1; then
+      msg=$(printf '%s 健康检查通过：%s' "${name}" "${url}")
+      info "${msg}"
       return 0
     fi
     tries=$((tries + 1))
     sleep 1
   done
-  die "$name 60 秒内健康检查没通过，请看日志：$UPSTREAM_LOG 或 $SERVER_LOG"
+  msg=$(printf '%s 60 秒内健康检查没通过，请看日志：%s 或 %s' "${name}" "${UPSTREAM_LOG}" "${SERVER_LOG}")
+  die "${msg}"
 }
 
 # 端口是否已有健康服务在跑（比如之前手动启动的进程，pid 文件里没有它）
 # 是就直接复用，不再重复启动，避免 EADDRINUSE
 port_healthy() {
-  curl -fsS --max-time 2 "$1" >/dev/null 2>&1
+  curl -fsS --max-time 2 "${1}" >/dev/null 2>&1
 }
 
 # 杀掉占用指定端口的进程（macOS 用 lsof），只在确认要重新启动时调用
 kill_port() {
-  local port="$1" name="$2" pid
+  local port="${1}"
+  local name="${2}"
+  local pid=""
+  local msg=""
   if command -v lsof >/dev/null 2>&1; then
-    for pid in $(lsof -ti ":$port" 2>/dev/null || true); do
-      kill "$pid" 2>/dev/null || true
-      info "已停掉占用 ${port} 的旧 ${name} 进程（pid ${pid}）"
+    for pid in $(lsof -ti ":${port}" 2>/dev/null || true); do
+      kill "${pid}" 2>/dev/null || true
+      msg=$(printf '已停掉占用 %s 的旧 %s 进程，pid 是 %s' "${port}" "${name}" "${pid}")
+      info "${msg}"
     done
   fi
 }
 
 do_start() {
+  local msg=""
+  local pid=""
   check_deps
   ensure_env
   check_prereqs
 
   # ---- 先起上游 ----
-  if pid_alive "$UPSTREAM_PID"; then
-    info "上游已在运行（pid $(cat "$UPSTREAM_PID")），跳过启动"
-  elif port_healthy "$UPSTREAM_URL"; then
-    info "上游已在运行（端口 18610 已有服务在跑，可能是之前手动启动的），直接复用，跳过启动"
+  if pid_alive "${UPSTREAM_PID}"; then
+    pid="$(cat "${UPSTREAM_PID}")"
+    msg=$(printf '上游已在运行，pid 是 %s，跳过启动' "${pid}")
+    info "${msg}"
+  elif port_healthy "${UPSTREAM_URL}"; then
+    info '上游已在运行（端口 18610 已有服务在跑，可能是之前手动启动的），直接复用，跳过启动'
   else
     # 端口被占但服务不健康：先清掉占端口的旧进程，再启动
-    kill_port 18610 "上游"
-    info "正在启动上游（127.0.0.1:18610）…"
-    (cd "$ROOT/upstream/muse2api" && nohup ./.venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 18610 > "$UPSTREAM_LOG" 2>&1 & echo $! > "$UPSTREAM_PID")
+    kill_port 18610 '上游'
+    info '正在启动上游（127.0.0.1:18610）'
+    (cd "${ROOT}/upstream/muse2api" && nohup ./.venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 18610 > "${UPSTREAM_LOG}" 2>&1 & echo ${!} > "${UPSTREAM_PID}")
     sleep 2
-    pid_alive "$UPSTREAM_PID" || die "上游启动失败，请看日志：$UPSTREAM_LOG"
-    wait_health "$UPSTREAM_URL" "上游"
+    if ! pid_alive "${UPSTREAM_PID}"; then
+      msg=$(printf '上游启动失败，请看日志：%s' "${UPSTREAM_LOG}")
+      die "${msg}"
+    fi
+    wait_health "${UPSTREAM_URL}" '上游'
   fi
 
   # ---- 再起平台 ----
-  if pid_alive "$SERVER_PID"; then
-    info "平台已在运行（pid $(cat "$SERVER_PID")），跳过启动"
-  elif port_healthy "$SERVER_URL"; then
-    info "平台已在运行（端口 8787 已有服务在跑，可能是之前手动启动的），直接复用，跳过启动"
+  if pid_alive "${SERVER_PID}"; then
+    pid="$(cat "${SERVER_PID}")"
+    msg=$(printf '平台已在运行，pid 是 %s，跳过启动' "${pid}")
+    info "${msg}"
+  elif port_healthy "${SERVER_URL}"; then
+    info '平台已在运行（端口 8787 已有服务在跑，可能是之前手动启动的），直接复用，跳过启动'
   else
-    kill_port 8787 "平台"
-    info "正在启动平台（127.0.0.1:8787）…"
-    (cd "$ROOT/server" && nohup node src/index.js > "$SERVER_LOG" 2>&1 & echo $! > "$SERVER_PID")
+    kill_port 8787 '平台'
+    info '正在启动平台（127.0.0.1:8787）'
+    (cd "${ROOT}/server" && nohup node src/index.js > "${SERVER_LOG}" 2>&1 & echo ${!} > "${SERVER_PID}")
     sleep 2
-    pid_alive "$SERVER_PID" || die "平台启动失败，请看日志：$SERVER_LOG"
-    wait_health "$SERVER_URL" "平台"
+    if ! pid_alive "${SERVER_PID}"; then
+      msg=$(printf '平台启动失败，请看日志：%s' "${SERVER_LOG}")
+      die "${msg}"
+    fi
+    wait_health "${SERVER_URL}" '平台'
   fi
 
-  echo "--------------------------------------------------"
-  echo "启动完成："
-  echo "  平台：http://127.0.0.1:8787"
-  echo "  上游：http://127.0.0.1:18610/healthz"
-  echo "  日志：$UPSTREAM_LOG / $SERVER_LOG"
-  echo "--------------------------------------------------"
+  printf '%s\n' '--------------------------------------------------'
+  printf '%s\n' '启动完成：'
+  printf '%s\n' '  平台：http://127.0.0.1:8787'
+  printf '%s\n' '  上游：http://127.0.0.1:18610/healthz'
+  msg=$(printf '  日志：%s / %s' "${UPSTREAM_LOG}" "${SERVER_LOG}")
+  printf '%s\n' "${msg}"
+  printf '%s\n' '--------------------------------------------------'
 }
 
 kill_pidfile() {
-  local pidfile="$1" name="$2"
-  if [ -f "$pidfile" ]; then
-    local pid
-    pid="$(cat "$pidfile" 2>/dev/null)"
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-      kill "$pid" 2>/dev/null || true
-      info "已停止 ${name}（pid ${pid}）"
+  local pidfile="${1}"
+  local name="${2}"
+  local pid=""
+  local msg=""
+  if [ -f "${pidfile}" ]; then
+    pid="$(cat "${pidfile}" 2>/dev/null)"
+    if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
+      kill "${pid}" 2>/dev/null || true
+      msg=$(printf '已停止 %s，pid 是 %s' "${name}" "${pid}")
+      info "${msg}"
     fi
-    rm -f "$pidfile"
+    rm -f "${pidfile}"
   fi
 }
 
 do_stop() {
-  kill_pidfile "$SERVER_PID" "平台"
-  kill_pidfile "$UPSTREAM_PID" "上游"
+  local p=""
+  local msg=""
+  kill_pidfile "${SERVER_PID}" '平台'
+  kill_pidfile "${UPSTREAM_PID}" '上游'
   # 兜底：只杀匹配 18610 / 8787 的本项目进程，不碰用户别的 node/python
-  local p
   for p in $(pgrep -f "uvicorn app:app --host 127.0.0.1 --port 18610" 2>/dev/null || true); do
-    kill "$p" 2>/dev/null || true
-    info "已停止上游兜底进程（pid ${p}）"
+    kill "${p}" 2>/dev/null || true
+    msg=$(printf '已停止上游兜底进程，pid 是 %s' "${p}")
+    info "${msg}"
   done
   for p in $(pgrep -f "node src/index.js" 2>/dev/null || true); do
     # 只杀在仓库 server 目录下跑的那一个
-    if ps -o args= -p "$p" 2>/dev/null | grep -q "$ROOT/server"; then
-      kill "$p" 2>/dev/null || true
-      info "已停止平台兜底进程（pid ${p}）"
+    if ps -o args= -p "${p}" 2>/dev/null | grep -q "${ROOT}/server"; then
+      kill "${p}" 2>/dev/null || true
+      msg=$(printf '已停止平台兜底进程，pid 是 %s' "${p}")
+      info "${msg}"
     fi
   done
   # 再按端口清一次：之前手动启动的进程 pid 文件里没有，上面可能漏掉
-  kill_port 18610 "上游"
-  kill_port 8787 "平台"
-  info "已停止"
+  kill_port 18610 '上游'
+  kill_port 8787 '平台'
+  info '已停止'
 }
 
 do_status() {
-  echo "上游："
-  if pid_alive "$UPSTREAM_PID"; then
-    echo "  运行中，pid $(cat "$UPSTREAM_PID")"
+  local pid=""
+  printf '%s\n' '上游：'
+  if pid_alive "${UPSTREAM_PID}"; then
+    pid="$(cat "${UPSTREAM_PID}")"
+    printf '  %s %s\n' '运行中，pid 是' "${pid}"
   else
-    echo "  已停"
+    printf '%s\n' '  已停'
   fi
-  if curl -fsS --max-time 2 "$UPSTREAM_URL" >/dev/null 2>&1; then
-    echo "  健康检查：通过（${UPSTREAM_URL}）"
+  if curl -fsS --max-time 2 "${UPSTREAM_URL}" >/dev/null 2>&1; then
+    printf '  %s %s\n' '健康检查：通过' "${UPSTREAM_URL}"
   else
-    echo "  健康检查：不通（${UPSTREAM_URL}）"
+    printf '  %s %s\n' '健康检查：不通' "${UPSTREAM_URL}"
   fi
-  echo "平台："
-  if pid_alive "$SERVER_PID"; then
-    echo "  运行中，pid $(cat "$SERVER_PID")"
+  printf '%s\n' '平台：'
+  if pid_alive "${SERVER_PID}"; then
+    pid="$(cat "${SERVER_PID}")"
+    printf '  %s %s\n' '运行中，pid 是' "${pid}"
   else
-    echo "  已停"
+    printf '%s\n' '  已停'
   fi
-  if curl -fsS --max-time 2 "$SERVER_URL" >/dev/null 2>&1; then
-    echo "  健康检查：通过（${SERVER_URL}）"
+  if curl -fsS --max-time 2 "${SERVER_URL}" >/dev/null 2>&1; then
+    printf '  %s %s\n' '健康检查：通过' "${SERVER_URL}"
   else
-    echo "  健康检查：不通（${SERVER_URL}）"
+    printf '  %s %s\n' '健康检查：不通' "${SERVER_URL}"
   fi
 }
 
 usage() {
-  echo "用法：$0 start | stop | restart | status"
-  echo "  start   先起上游（18610），再起平台（8787）"
-  echo "  stop    停掉上游和平台"
-  echo "  restart stop 再 start"
-  echo "  status  报上游和平台的运行状态和健康检查结果"
+  printf '用法：%s start | stop | restart | status\n' "${0}"
+  printf '%s\n' '  start   先起上游（18610），再起平台（8787）'
+  printf '%s\n' '  stop    停掉上游和平台'
+  printf '%s\n' '  restart stop 再 start'
+  printf '%s\n' '  status  报上游和平台的运行状态和健康检查结果'
   exit 1
 }
 
