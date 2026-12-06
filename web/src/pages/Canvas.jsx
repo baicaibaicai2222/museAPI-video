@@ -54,6 +54,8 @@ export default function Canvas() {
   const [vpSize, setVpSize] = useState({ w: 800, h: 500 });
 
   const viewportRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const [uploading, setUploading] = useState(false);
   const dragRef = useRef(null); // { mode:'pan'|'node', ... }
   const bootRef = useRef(false);
 
@@ -226,6 +228,43 @@ export default function Canvas() {
     setSelected([]);
   };
 
+  /* ---------------- 图片上传：把参考图真正放进画布 ---------------- */
+  const onPickImage = () => fileInputRef.current?.click();
+
+  const onImageFiles = async (e) => {
+    const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'));
+    e.target.value = '';
+    if (!files.length) return;
+    setUploading(true);
+    try {
+      const { files: uploaded } = await api.upload(files);
+      const center = screenToCanvas(
+        (viewportRef.current?.getBoundingClientRect().left ?? 0) + (viewportRef.current?.clientWidth ?? 400) / 2,
+        (viewportRef.current?.getBoundingClientRect().top ?? 0) + (viewportRef.current?.clientHeight ?? 300) / 2
+      );
+      setDoc((d) => ({
+        ...d,
+        nodes: [
+          ...d.nodes,
+          ...uploaded.map((f, i) => ({
+            id: newId(),
+            type: 'image',
+            x: Math.round(center.x - NODE_W / 2 + i * 40),
+            y: Math.round(center.y - NODE_H / 2),
+            text: f.name || '参考图',
+            label: '图片',
+            mediaUrl: f.url,
+          })),
+        ],
+      }));
+      toast(`已添加 ${uploaded.length} 张参考图`, 'ok');
+    } catch (err) {
+      toast(err.message || '上传失败', 'error');
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const fitView = () => {
     if (!doc.nodes.length) return setView({ x: 0, y: 0, z: 1 });
     const minX = Math.min(...doc.nodes.map((n) => n.x));
@@ -249,13 +288,15 @@ export default function Canvas() {
     if ((user?.credits ?? 0) < 10 + 2 * duration) return toast('积分不足', 'error');
 
     const bound = selected.length === 1 ? doc.nodes.find((n) => n.id === selected[0]) : null;
+    // 画布上已上传的图片节点全部作为参考图传给后端（后端会转成 data URL 发给上游）
+    const refImages = doc.nodes.filter((n) => n.type === 'image' && n.mediaUrl).map((n) => n.mediaUrl);
     setBusy(true);
     try {
       const { job } = await api.createVideo({
         prompt: prompt.trim(),
         duration,
         size,
-        images: [],
+        images: refImages,
       });
 
       const node = {
@@ -348,6 +389,7 @@ export default function Canvas() {
       </div>
 
       {/* ---------------- 画布 ---------------- */}
+      <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={onImageFiles} />
       <div className="relative mx-5 mb-5 min-h-0 flex-1 overflow-hidden rounded-2xl border border-white/[0.06]">
         {/* 视图 */}
         <div
@@ -410,7 +452,7 @@ export default function Canvas() {
           <ToolBtn icon={Hand} active={tool === 'hand'} onClick={() => setTool('hand')} title="抓手 (H)" />
           <Sep />
           <ToolBtn icon={Type} onClick={() => addNode('text')} title="新建文本节点" />
-          <ToolBtn icon={ImageIcon} onClick={() => addNode('image')} title="新建图片节点" />
+          <ToolBtn icon={ImageIcon} onClick={onPickImage} title="上传图片节点（作参考图）" />
           <ToolBtn icon={Video} onClick={() => addNode('video')} title="新建视频节点" />
           <Sep />
           <ToolBtn icon={ZoomOut} onClick={() => zoomBy(1 / 1.15)} title="缩小" />
@@ -449,11 +491,12 @@ export default function Canvas() {
           </div>
           <div className="flex items-center gap-2 rounded-2xl border border-brand-400/30 bg-[#121726]/95 p-2 shadow-[0_0_0_1px_rgba(79,227,193,.08),0_20px_50px_-20px_rgba(0,0,0,.9),0_0_40px_-18px_rgba(79,227,193,.5)] backdrop-blur-xl">
             <button
-              onClick={() => addNode('image')}
-              title="添加图片节点"
-              className="flex h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-[12.5px] text-mist-200 transition hover:bg-white/5 hover:text-white"
+              onClick={onPickImage}
+              disabled={uploading}
+              title="上传图片节点（作参考图）"
+              className="flex h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-[12.5px] text-mist-200 transition hover:bg-white/5 hover:text-white disabled:opacity-50"
             >
-              <ImagePlus size={16} /> 添加图片
+              {uploading ? <Loader2 size={16} className="animate-spin" /> : <ImagePlus size={16} />} {uploading ? '上传中…' : '添加图片'}
             </button>
             <input
               value={prompt}
