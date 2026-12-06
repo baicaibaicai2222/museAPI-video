@@ -56,6 +56,7 @@ export default function Canvas() {
 
   const viewportRef = useRef(null);
   const fileInputRef = useRef(null);
+  const videoInputRef = useRef(null);
   const [uploading, setUploading] = useState(false);
   const dragRef = useRef(null); // { mode:'pan'|'node', ... }
   const bootRef = useRef(false);
@@ -232,8 +233,11 @@ export default function Canvas() {
   /* ---------------- 图片上传：把参考图真正放进画布 ---------------- */
   const onPickImage = () => fileInputRef.current?.click();
 
-  const onImageFiles = async (e) => {
-    const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'));
+  // 视频上传：把已有的视频（比如聊天里生成的）传进画布，变成一个视频节点
+  const onPickVideo = () => videoInputRef.current?.click();
+
+  const onMediaFiles = async (e, kind) => {
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
     if (!files.length) return;
     setUploading(true);
@@ -249,22 +253,26 @@ export default function Canvas() {
           ...d.nodes,
           ...uploaded.map((f, i) => ({
             id: newId(),
-            type: 'image',
+            type: kind,
             x: Math.round(center.x - NODE_W / 2 + i * 40),
             y: Math.round(center.y - NODE_H / 2),
-            text: f.name || '参考图',
-            label: '图片',
+            text: f.name || (kind === 'image' ? '参考图' : '视频'),
+            label: kind === 'image' ? '图片' : '视频',
             mediaUrl: f.url,
+            status: 'done',
           })),
         ],
       }));
-      toast(`已添加 ${uploaded.length} 张参考图`, 'ok');
+      toast(`已添加 ${uploaded.length} 个${kind === 'image' ? '图片' : '视频'}节点`, 'ok');
     } catch (err) {
       toast(err.message || '上传失败', 'error');
     } finally {
       setUploading(false);
     }
   };
+
+  const onImageFiles = (e) => onMediaFiles(e, 'image');
+  const onVideoFiles = (e) => onMediaFiles(e, 'video');
 
   const fitView = () => {
     if (!doc.nodes.length) return setView({ x: 0, y: 0, z: 1 });
@@ -440,6 +448,7 @@ export default function Canvas() {
 
       {/* ---------------- 画布 ---------------- */}
       <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={onImageFiles} />
+      <input ref={videoInputRef} type="file" accept="video/*" multiple className="hidden" onChange={onVideoFiles} />
       <div className="relative mx-5 mb-5 min-h-0 flex-1 overflow-hidden rounded-2xl border border-white/[0.06]">
         {/* 视图 */}
         <div
@@ -503,7 +512,7 @@ export default function Canvas() {
           <Sep />
           <ToolBtn icon={Type} onClick={() => addNode('text')} title="新建文本节点" />
           <ToolBtn icon={ImageIcon} onClick={onPickImage} title="上传图片节点（作参考图）" />
-          <ToolBtn icon={Video} onClick={() => addNode('video')} title="新建视频节点" />
+          <ToolBtn icon={Video} onClick={onPickVideo} title="上传已有视频（比如聊天里生成的）" />
           <Sep />
           <ToolBtn icon={ZoomOut} onClick={() => zoomBy(1 / 1.15)} title="缩小" />
           <button
@@ -564,6 +573,14 @@ export default function Canvas() {
               className="flex h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-[12.5px] text-mist-200 transition hover:bg-white/5 hover:text-white disabled:opacity-50"
             >
               {uploading ? <Loader2 size={16} className="animate-spin" /> : <ImagePlus size={16} />} {uploading ? '上传中…' : '添加图片'}
+            </button>
+            <button
+              onClick={onPickVideo}
+              disabled={uploading}
+              title="上传已有视频（比如聊天里生成的），变成画布上的视频节点"
+              className="flex h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-[12.5px] text-mist-200 transition hover:bg-white/5 hover:text-white disabled:opacity-50"
+            >
+              <Video size={16} /> 上传视频
             </button>
             <input
               value={prompt}
