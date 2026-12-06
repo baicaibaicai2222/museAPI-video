@@ -1,9 +1,25 @@
 import 'dotenv/config';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(__dirname, '..');
+
+// 数据目录外置：作品、账号、积分记录、上传文件都存在这里，重新 git clone 也不丢。
+// 优先级：MUSE_DATA_DIR > DATA_DIR（旧配置，兼容保留）> 仓库外默认目录。
+// 仓库外默认目录不存在、且仓库内已有旧数据（老用户首次升级）时，回退到仓库内
+// server/data，避免老用户升级后突然看到一个空库；Mac 启动脚本会在启动前
+// 把仓库内旧数据一次性迁移到仓库外目录。
+const HOME_DATA_DIR = path.join(os.homedir(), '.museapi-video', 'data');
+function resolveDataDir() {
+  if (process.env.MUSE_DATA_DIR) return process.env.MUSE_DATA_DIR;
+  if (process.env.DATA_DIR) return process.env.DATA_DIR;
+  if (fs.existsSync(HOME_DATA_DIR)) return HOME_DATA_DIR;
+  if (fs.existsSync(path.join(ROOT, 'data'))) return path.join(ROOT, 'data');
+  return HOME_DATA_DIR;
+}
 
 const num = (v, d) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? d : Number(v));
 
@@ -29,7 +45,7 @@ export const CFG = {
   jwtSecret: required('JWT_SECRET'),
   jwtDays: num(process.env.JWT_DAYS, 1),
 
-  dataDir: process.env.DATA_DIR || path.join(ROOT, 'data'),
+  dataDir: resolveDataDir(),
   publicBase: (process.env.PUBLIC_BASE || '').replace(/\/+$/, ''),
 
   // 定价（积分）

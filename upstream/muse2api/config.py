@@ -144,7 +144,11 @@ class Config:
 
     @property
     def data_dir(self) -> str:
-        return os.path.join(self.base_dir, "data")
+        # 数据目录外置：账号（accounts.json）、任务、生成缓存都存在这里，
+        # 重新 git clone 也不丢。只改 data_dir，不动 base_dir——管理面板的
+        # Key 轮换会把新 Key 写回 base_dir/.env，base_dir 一旦改走，
+        # 轮换后的 Key 下次启动就找不到了。
+        return _env("MUSE2API_DATA_DIR", os.path.join(self.base_dir, "data"))
 
     @property
     def media_dir(self) -> str:

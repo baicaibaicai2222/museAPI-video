@@ -8,6 +8,9 @@ web/dist/
 # 运行时数据（含账号 Cookie，切勿提交）
 server/data/
 upstream/muse2api/data/
+# 数据迁移后留底的旧目录（启动脚本改名产生，也不要提交）
+server/data.migrated-*
+upstream/muse2api/data.migrated-*
 upstream/muse2api/server.log
 upstream/muse2api/server.err.log
 server/server.log

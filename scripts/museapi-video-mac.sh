@@ -21,6 +21,13 @@
 #   需要扩展时从仓库 extension/ 目录现场加载已解压的扩展程序，
 #   或用 scripts/build-extension.ps1 现场打包。
 #
+# 数据也单独存放，同样在 ~/.museapi-video/ 下面：
+#   平台数据 ~/.museapi-video/data（studio.db、media、uploads）
+#   上游数据 ~/.museapi-video/upstream-data（accounts.json、tasks.json、media）
+#   重新 git clone 也不丢。第一次用新版启动时，脚本会自动把仓库内旧数据
+#   （server/data、upstream/muse2api/data）搬过去，旧目录改名留底，不删除。
+#   备份用 ./scripts/museapi-video-mac.sh backup，打包到 ~/.museapi-video/backups/。
+#
 # 本脚本不写任何真实密钥，不访问任何外部地址，
 # 只用 curl 检查本机 127.0.0.1 的健康接口。
 #
@@ -39,6 +46,10 @@ HOME_DIR="${HOME}/.museapi-video"
 COMBINED_ENV_HOME="${HOME_DIR}/.env"
 SERVER_ENV_HOME="${HOME_DIR}/server.env"
 UPSTREAM_ENV_HOME="${HOME_DIR}/upstream.env"
+# 数据目录（仓库外面）：重新 git clone 也不丢作品、账号和积分记录
+SERVER_DATA_HOME="${HOME_DIR}/data"
+UPSTREAM_DATA_HOME="${HOME_DIR}/upstream-data"
+BACKUP_DIR="${HOME_DIR}/backups"
 SERVER_ENV="${ROOT}/server/.env"
 UPSTREAM_ENV="${ROOT}/upstream/muse2api/.env"
 UPSTREAM_LOG="${HOME_DIR}/upstream.log"
@@ -63,6 +74,15 @@ env_value() {
   local file="${1}"
   local key="${2}"
   grep -E "^${key}=" "${file}" 2>/dev/null | head -n 1 | cut -d= -f2- | tr -d '\r'
+}
+
+# 往 env 文件里补一行（没有才加，避免重复写）
+ensure_env_line() {
+  local file="${1}"
+  local key="${2}"
+  local value="${3}"
+  [ -f "${file}" ] || return 0
+  grep -q -E "^${key}=" "${file}" 2>/dev/null || printf '%s=%s\n' "${key}" "${value}" >> "${file}"
 }
 
 # ---- 1. 检查前置依赖 ----
@@ -99,6 +119,10 @@ ensure_env() {
   local muse_key=""
   local msg=""
 
+  # 数据目录外置：老用户已有的 env 文件里还没有这两行，先补上
+  ensure_env_line "${COMBINED_ENV_HOME}" 'MUSE_DATA_DIR' "${SERVER_DATA_HOME}"
+  ensure_env_line "${COMBINED_ENV_HOME}" 'MUSE2API_DATA_DIR' "${UPSTREAM_DATA_HOME}"
+
   if [ -f "${COMBINED_ENV_HOME}" ]; then
     msg=$(printf '用合并版 %s，正在拆分成 server.env / upstream.env' "${COMBINED_ENV_HOME}")
     info "${msg}"
@@ -114,6 +138,10 @@ ensure_env() {
     fi
     chmod 600 "${SERVER_ENV_HOME}" "${UPSTREAM_ENV_HOME}"
   fi
+
+  # 分开版用户：直接补进各自的 env 文件
+  ensure_env_line "${SERVER_ENV_HOME}" 'MUSE_DATA_DIR' "${SERVER_DATA_HOME}"
+  ensure_env_line "${UPSTREAM_ENV_HOME}" 'MUSE2API_DATA_DIR' "${UPSTREAM_DATA_HOME}"
 
   if [ ! -f "${SERVER_ENV_HOME}" ] || [ ! -f "${UPSTREAM_ENV_HOME}" ]; then
     info '正在生成随机密钥（只显示这一次，请自己记好）'
@@ -134,6 +162,7 @@ JWT_DAYS=1
 ADMIN_EMAIL=admin@muse.local
 ADMIN_PASSWORD=${admin_pw}
 ALLOW_REGISTER=0
+MUSE_DATA_DIR=${SERVER_DATA_HOME}
 EOF
     chmod 600 "${SERVER_ENV_HOME}"
     msg=$(printf '已生成 %s，ADMIN_EMAIL 还是占位值，请改成你自己的邮箱' "${SERVER_ENV_HOME}")
@@ -149,6 +178,7 @@ MUSE2API_KEY=${key_for_upstream}
 MUSE2API_HOST=127.0.0.1
 MUSE2API_PORT=18610
 MUSE2API_CDP_PORT=19210
+MUSE2API_DATA_DIR=${UPSTREAM_DATA_HOME}
 MUSE2API_IMAGE_TIMEOUT=240
 MUSE2API_VIDEO_TIMEOUT=600
 MUSE2API_CHAT_TIMEOUT=300
@@ -221,6 +251,74 @@ check_prereqs() {
   fi
 }
 
+# ---- 3b. 数据迁移（只做一次）：把仓库内旧数据搬到仓库外面 ----
+# 老数据在 server/data 与 upstream/muse2api/data 里，它们不进 git，
+# 删文件夹、重新 git clone 就会全丢。第一次用新版启动时，把它们搬到
+# ~/.museapi-video/data 与 ~/.museapi-video/upstream-data，旧目录改名留底，不删除。
+migrate_data() {
+  local msg=""
+  local ts=""
+  # 服务正在跑时不碰数据文件，免得拷到一半被改写
+  if pid_alive "${SERVER_PID}" || pid_alive "${UPSTREAM_PID}" || port_healthy "${SERVER_URL}" || port_healthy "${UPSTREAM_URL}"; then
+    info '服务正在运行，跳过数据迁移（数据已在使用中）'
+    return 0
+  fi
+  ts="$(date +%Y%m%d-%H%M%S)"
+  if [ ! -f "${SERVER_DATA_HOME}/studio.db" ] && [ -f "${ROOT}/server/data/studio.db" ]; then
+    mkdir -p "${SERVER_DATA_HOME}"
+    cp -R "${ROOT}/server/data/." "${SERVER_DATA_HOME}/"
+    mv "${ROOT}/server/data" "${ROOT}/server/data.migrated-${ts}"
+    msg=$(printf '已把平台旧数据迁移到 %s，旧目录改名为 server/data.migrated-%s（留底，未删除）' "${SERVER_DATA_HOME}" "${ts}")
+    info "${msg}"
+  fi
+  if [ ! -f "${UPSTREAM_DATA_HOME}/accounts.json" ] && [ -f "${ROOT}/upstream/muse2api/data/accounts.json" ]; then
+    mkdir -p "${UPSTREAM_DATA_HOME}"
+    cp -R "${ROOT}/upstream/muse2api/data/." "${UPSTREAM_DATA_HOME}/"
+    mv "${ROOT}/upstream/muse2api/data" "${ROOT}/upstream/muse2api/data.migrated-${ts}"
+    msg=$(printf '已把上游旧数据迁移到 %s，旧目录改名为 upstream/muse2api/data.migrated-%s（留底，未删除）' "${UPSTREAM_DATA_HOME}" "${ts}")
+    info "${msg}"
+  fi
+}
+
+# ---- 3c. 备份：把仓库外的数据打成带日期的 tar.gz ----
+# 只备份数据（平台库 + 媒体 + 上游账号/任务/缓存），不备份 .env（密钥另外保管）。
+# studio.db 用 SQLite 在线备份接口导出，服务跑着也能安全备份；
+# 其余文件直接拷贝。默认只留最近 5 份。
+do_backup() {
+  local ts=""
+  local staging=""
+  local outfile=""
+  local msg=""
+  ts="$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "${BACKUP_DIR}"
+  staging="$(mktemp -d)"
+  mkdir -p "${staging}/data" "${staging}/upstream-data"
+  if [ -f "${SERVER_DATA_HOME}/studio.db" ]; then
+    if command -v python3 >/dev/null 2>&1; then
+      python3 -c 'import sqlite3,sys; sqlite3.connect(sys.argv[1]).backup(sqlite3.connect(sys.argv[2]))' "${SERVER_DATA_HOME}/studio.db" "${staging}/data/studio.db" 2>/dev/null || cp "${SERVER_DATA_HOME}/studio.db" "${staging}/data/studio.db"
+    else
+      cp "${SERVER_DATA_HOME}/studio.db" "${staging}/data/studio.db"
+    fi
+  fi
+  if [ -d "${SERVER_DATA_HOME}/media" ]; then
+    cp -R "${SERVER_DATA_HOME}/media" "${staging}/data/"
+  fi
+  if [ -d "${SERVER_DATA_HOME}/uploads" ]; then
+    cp -R "${SERVER_DATA_HOME}/uploads" "${staging}/data/"
+  fi
+  if [ -d "${UPSTREAM_DATA_HOME}" ]; then
+    cp -R "${UPSTREAM_DATA_HOME}/." "${staging}/upstream-data/"
+  fi
+  outfile="${BACKUP_DIR}/museapi-video-backup-${ts}.tar.gz"
+  (cd "${staging}" && tar -czf "${outfile}" data upstream-data)
+  rm -rf "${staging}"
+  # 只留最近 5 份，旧的自动删掉
+  ls -t "${BACKUP_DIR}"/museapi-video-backup-*.tar.gz 2>/dev/null | tail -n +6 | xargs rm -f 2>/dev/null || true
+  msg=$(printf '备份完成：%s' "${outfile}")
+  info "${msg}"
+  info '恢复方法：先 stop，再 tar -xzf 备份文件 -C ~/.museapi-video/，再 start（会覆盖当前数据）'
+}
+
 pid_alive() {
   local pidfile="${1}"
   local pid=""
@@ -272,6 +370,7 @@ do_start() {
   local msg=""
   local pid=""
   check_deps
+  migrate_data
   ensure_env
   check_prereqs
 
@@ -318,6 +417,10 @@ do_start() {
   printf '%s\n' '启动完成：'
   printf '%s\n' '  平台：http://127.0.0.1:8787'
   printf '%s\n' '  上游：http://127.0.0.1:18610/healthz'
+  msg=$(printf '  平台数据：%s' "${SERVER_DATA_HOME}")
+  printf '%s\n' "${msg}"
+  msg=$(printf '  上游数据：%s' "${UPSTREAM_DATA_HOME}")
+  printf '%s\n' "${msg}"
   msg=$(printf '  日志：%s / %s' "${UPSTREAM_LOG}" "${SERVER_LOG}")
   printf '%s\n' "${msg}"
   printf '%s\n' '--------------------------------------------------'
@@ -393,11 +496,12 @@ do_status() {
 }
 
 usage() {
-  printf '用法：%s start | stop | restart | status\n' "${0}"
+  printf '用法：%s start | stop | restart | status | backup\n' "${0}"
   printf '%s\n' '  start   先起上游（18610），再起平台（8787）'
   printf '%s\n' '  stop    停掉上游和平台'
   printf '%s\n' '  restart stop 再 start'
   printf '%s\n' '  status  报上游和平台的运行状态和健康检查结果'
+  printf '%s\n' '  backup  把数据打成带日期的 tar.gz，放到 ~/.museapi-video/backups/'
   exit 1
 }
 
@@ -406,5 +510,6 @@ case "${1:-}" in
   stop)    do_stop ;;
   restart) do_stop; sleep 1; do_start ;;
   status)  do_status ;;
+  backup)  do_backup ;;
   *)       usage ;;
 esac
