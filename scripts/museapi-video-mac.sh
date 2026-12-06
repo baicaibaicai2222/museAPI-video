@@ -215,7 +215,7 @@ kill_port() {
   if command -v lsof >/dev/null 2>&1; then
     for pid in $(lsof -ti ":$port" 2>/dev/null || true); do
       kill "$pid" 2>/dev/null || true
-      info "已停掉占用 $port 的旧 $name 进程（pid $pid）"
+      info "已停掉占用 ${port} 的旧 ${name} 进程（pid ${pid}）"
     done
   fi
 }
@@ -269,7 +269,7 @@ kill_pidfile() {
     pid="$(cat "$pidfile" 2>/dev/null)"
     if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
       kill "$pid" 2>/dev/null || true
-      info "已停止 $name（pid $pid）"
+      info "已停止 ${name}（pid ${pid}）"
     fi
     rm -f "$pidfile"
   fi
@@ -282,13 +282,13 @@ do_stop() {
   local p
   for p in $(pgrep -f "uvicorn app:app --host 127.0.0.1 --port 18610" 2>/dev/null || true); do
     kill "$p" 2>/dev/null || true
-    info "已停止上游兜底进程（pid $p）"
+    info "已停止上游兜底进程（pid ${p}）"
   done
   for p in $(pgrep -f "node src/index.js" 2>/dev/null || true); do
     # 只杀在仓库 server 目录下跑的那一个
     if ps -o args= -p "$p" 2>/dev/null | grep -q "$ROOT/server"; then
       kill "$p" 2>/dev/null || true
-      info "已停止平台兜底进程（pid $p）"
+      info "已停止平台兜底进程（pid ${p}）"
     fi
   done
   # 再按端口清一次：之前手动启动的进程 pid 文件里没有，上面可能漏掉
